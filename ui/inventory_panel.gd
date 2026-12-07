@@ -14,6 +14,7 @@ const GRID_CELL_SIZE := Vector2(48, 52)
 @onready var inventory_cell_scene = preload("res://ui/inventory_cell.tscn")
 
 var _inventory: InventoryComponent
+var _consumer: Player
 var _selected_slot_id: int = -1
 var _cells: Array[InventoryCell] = []
 
@@ -25,9 +26,10 @@ func _ready() -> void:
 func set_exit_visible(show_exit: bool) -> void:
 	exit_button_container.visible = show_exit
 
-func bind(inventory: InventoryComponent) -> void:
+func bind(inventory: InventoryComponent, consumer: Player = null) -> void:
 	unbind()
 	_inventory = inventory
+	_consumer = consumer
 	_build_grid()
 	_connect_inventory(inventory)
 
@@ -36,6 +38,7 @@ func unbind() -> void:
 		return
 	_disconnect_inventory(_inventory)
 	_inventory = null
+	_consumer = null
 
 func refresh_all() -> void:
 	for child in inventory_grid.get_children():
@@ -68,7 +71,7 @@ func _build_grid() -> void:
 	for slot_item in _inventory.get_items():
 		var cell := inventory_cell_scene.instantiate() as InventoryCell
 		cell.custom_minimum_size = GRID_CELL_SIZE
-		cell.bind(_inventory, slot_item.id)
+		cell.bind(_inventory, slot_item.id, _consumer)
 		cell.cell_pressed.connect(_on_cell_pressed)
 		inventory_grid.add_child(cell)
 		_cells.append(cell)

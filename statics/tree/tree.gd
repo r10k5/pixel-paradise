@@ -6,6 +6,7 @@ const SHAKE_STRENGTH := 3.0
 const SHAKE_STEP := 0.04
 
 @onready var _sprite: AnimatedSprite2D = $AnimatedSprite2D
+@onready var _health_bar: Control = $HealthBar
 @onready var _hp_bar: ProgressBar = $HealthBar/ProgressBar
 
 var _sprite_base_offset: Vector2
@@ -33,12 +34,14 @@ func _setup_hp_bar() -> void:
 
 func _on_health_changed(value: int) -> void:
 	_hp_bar.value = value
+	_health_bar.visible = value > 0 and value < max_health
 
 func take_damage(amount: int) -> void:
-	if not can_be_destroyed:
+	if amount <= 0 or health <= 0 or not can_be_destroyed:
 		return
 	super.take_damage(amount)
-	_play_shake()
+	if health > 0:
+		_play_shake()
 
 func _play_shake() -> void:
 	if _shake_tween and _shake_tween.is_valid():

@@ -5,6 +5,7 @@
 
 [node name="MushroomItem" instance=ExtResource("1_entity")]
 script = ExtResource("2_script")
+is_consumable = true
 
 [node name="AnimatedSprite2D" parent="." index="0"]
 visible = false

@@ -7,7 +7,7 @@ func update(delta: float) -> void:
 	var player := base_body as Player
 	var h := Input.get_axis(&"move_left", &"move_right")
 	if h != 0.0:
-		if Input.is_action_just_pressed("attack"):
+		if player.consume_attack_request():
 			if player.survival != null and not player.survival.can_attack():
 				return
 			var tool_state := player.get_tool_attack_state(name)

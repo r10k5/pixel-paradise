@@ -145,12 +145,12 @@ func heal(amount: float) -> void:
 
 
 func restore_hunger(amount: float) -> void:
-	hunger = minf(max_hunger, hunger + amount)
+	hunger = clampf(hunger + amount, 0.0, max_hunger)
 	_emit_hunger_if_changed()
 
 
 func restore_stamina(amount: float) -> void:
-	stamina = minf(max_stamina, stamina + amount)
+	stamina = clampf(stamina + amount, 0.0, max_stamina)
 	_emit_stamina_if_changed()
 
 

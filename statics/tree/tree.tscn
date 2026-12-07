@@ -58,6 +58,8 @@ shape = SubResource("CapsuleShape2D_ctjw8")
 debug_color = Color(0, 0.6, 0.129412, 0.0705882)
 
 [node name="HealthBar" type="Control" parent="." index="3" unique_id=2050876020]
+visible = false
+mouse_filter = 2
 layout_mode = 3
 anchors_preset = 0
 offset_left = -20.0
@@ -66,6 +68,7 @@ offset_right = 20.0
 offset_bottom = -100.0
 
 [node name="ProgressBar" type="ProgressBar" parent="HealthBar" index="0" unique_id=781622732]
+mouse_filter = 2
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0

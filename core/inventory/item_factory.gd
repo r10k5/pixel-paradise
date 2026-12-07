@@ -50,9 +50,8 @@ class Definition extends RefCounted:
 	var texture: Texture2D
 	var stack_size: int
 	var item_weight: float
-	var hunger_restore: float
-	var stamina_restore: float
-	var hp_restore: float
+	var is_consumable: bool = false
+	var effects: Dictionary[PickupItem.Effect, float] = {}
 
 	func _init(entity: BaseEntity) -> void:
 		id = str(entity.id)
@@ -61,9 +60,8 @@ class Definition extends RefCounted:
 		stack_size = maxi(1, entity.stack_size)
 		item_weight = maxf(0.0, entity.item_weight)
 		if entity is PickupItem:
-			hunger_restore = entity.hunger_restore
-			stamina_restore = entity.stamina_restore
-			hp_restore = entity.hp_restore
+			is_consumable = entity.is_consumable
+			effects = entity.get_effects()
 
 
 static var _definitions: Dictionary = {}

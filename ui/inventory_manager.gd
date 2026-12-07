@@ -18,7 +18,7 @@ func setup(inventory: InventoryComponent, player: Player) -> void:
 
 	for slot in range(HOTBAR_SLOTS):
 		var cell := inventory_cell_scene.instantiate() as InventoryCell
-		cell.bind(inventory, slot)
+		cell.bind(inventory, slot, player)
 		container.add_child(cell)
 		_hotbar_cells.append(cell)
 

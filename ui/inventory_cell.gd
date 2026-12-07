@@ -13,9 +13,16 @@ var slot_id: int = -1
 @onready var background = $Background
 
 var _tooltip: Label
+var _consumer: Player
+var _pressed_revision: int = -1
 
 const SELECTED_TINT := Color(1.15, 1.15, 0.75)
 const NORMAL_TINT := Color.WHITE
+const EFFECT_LABELS := {
+	PickupItem.Effect.HUNGER: "Сытость",
+	PickupItem.Effect.STAMINA: "Выносливость",
+	PickupItem.Effect.HP: "Здоровье",
+}
 
 
 func _ready() -> void:
@@ -28,10 +35,28 @@ func _ready() -> void:
 
 
 func _on_gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton:
-		var mb := event as InputEventMouseButton
-		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
-			cell_pressed.emit(self)
+	var button := event as InputEventMouseButton
+	if button == null:
+		return
+	if button.button_index == MOUSE_BUTTON_RIGHT and button.pressed:
+		cell_pressed.emit(self)
+		return
+	if button.button_index != MOUSE_BUTTON_LEFT:
+		return
+
+	var slot := _get_slot_item()
+	if button.pressed:
+		_pressed_revision = slot.revision if slot != null and not slot.is_empty() else -1
+		cell_pressed.emit(self)
+		return
+
+	var revision := _pressed_revision
+	_pressed_revision = -1
+	if (revision < 0 or button.canceled or not Rect2(Vector2.ZERO, size).has_point(button.position)
+			or DragDropManager.is_drag_active() or not is_visible_in_tree()
+			or slot == null or slot.is_empty() or slot.revision != revision):
+		return
+	ConsumableEffects.try_use_slot(_consumer, bound_inventory, slot_id)
 
 
 func _setup_tooltip() -> void:
@@ -41,8 +66,10 @@ func _setup_tooltip() -> void:
 	add_child(_tooltip)
 
 
-func bind(inventory: InventoryComponent, p_slot_id: int) -> void:
+func bind(inventory: InventoryComponent, p_slot_id: int, consumer: Player = null) -> void:
 	bound_inventory = inventory
+	_consumer = consumer if is_instance_valid(consumer) else inventory.get_parent() as Player
+	_pressed_revision = -1
 	slot_id = p_slot_id
 	inventory_item = inventory.get_item(p_slot_id)
 	if is_node_ready():
@@ -97,6 +124,7 @@ func set_selected(selected: bool) -> void:
 
 
 func _get_drag_data(_at_position: Vector2) -> Variant:
+	_pressed_revision = -1
 	var slot_item := _get_slot_item()
 	if slot_item == null or slot_item.is_empty() or not is_instance_valid(bound_inventory):
 		return null
@@ -178,6 +206,7 @@ func _on_mouse_entered() -> void:
 
 
 func _on_mouse_exited() -> void:
+	_pressed_revision = -1
 	if _tooltip:
 		_tooltip.visible = false
 
@@ -186,6 +215,16 @@ func _position_tooltip() -> void:
 	if _tooltip == null:
 		return
 	_tooltip.position = Vector2(size.x + 4, 0)
+	var slot := _get_slot_item()
+	if slot == null or slot.is_empty() or not slot.item.is_consumable:
+		return
+	var to_local_space := get_global_transform_with_canvas().affine_inverse()
+	var viewport_rect := get_viewport_rect()
+	var top_left := to_local_space * viewport_rect.position
+	var bottom_right := to_local_space * viewport_rect.end
+	if _tooltip.position.x + _tooltip.size.x > bottom_right.x:
+		_tooltip.position.x = maxf(top_left.x, -_tooltip.size.x - 4)
+	_tooltip.position.y = clampf(0.0, top_left.y, maxf(top_left.y, bottom_right.y - _tooltip.size.y))
 
 
 func _update_tooltip_text() -> void:
@@ -197,9 +236,20 @@ func _update_tooltip_text() -> void:
 		return
 	var item := slot_item.item
 	var weight_line := "%.1f kg" % (item.item_weight * float(slot_item.count))
-	_tooltip.text = "%s\n%d / %d\n%s" % [
+	var text := "%s\n%d / %d\n%s" % [
 		item.title,
 		slot_item.count,
 		item.stack_size,
 		weight_line,
 	]
+	if item.is_consumable:
+		for effect in item.effects:
+			var label: String = EFFECT_LABELS.get(effect, "")
+			if label.is_empty():
+				continue
+			var amount: float = item.effects[effect]
+			var sign_prefix := "+" if amount > 0.0 else ""
+			text += "\n%s %s%s" % [label, sign_prefix, String.num(amount).trim_suffix(".0")]
+	_tooltip.text = text
+	_tooltip.z_index = 10 if item.is_consumable else 0
+	_tooltip.reset_size()
