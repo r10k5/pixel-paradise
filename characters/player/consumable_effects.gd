@@ -12,14 +12,9 @@ static func try_use_selected(player: Player) -> bool:
 	var item := slot_item.item
 	if item == null:
 		return false
-	var hunger_restore := 0.0
-	var stamina_restore := 0.0
-	var hp_restore := 0.0
-	if item is PickupItem:
-		var pickup := item as PickupItem
-		hunger_restore = pickup.hunger_restore
-		stamina_restore = pickup.stamina_restore
-		hp_restore = pickup.hp_restore
+	var hunger_restore := item.hunger_restore
+	var stamina_restore := item.stamina_restore
+	var hp_restore := item.hp_restore
 	if hunger_restore <= 0.0 and stamina_restore <= 0.0 and hp_restore <= 0.0:
 		return false
 	if not inv.consume_one_by_item_id(str(item.id)):

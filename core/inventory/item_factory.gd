@@ -42,3 +42,38 @@ static func has_item(item_id: String) -> bool:
 
 static func registered_ids() -> Array:
 	return SCENE_PATHS.keys()
+
+
+class Definition extends RefCounted:
+	var id: String
+	var title: String
+	var texture: Texture2D
+	var stack_size: int
+	var item_weight: float
+	var hunger_restore: float
+	var stamina_restore: float
+	var hp_restore: float
+
+	func _init(entity: BaseEntity) -> void:
+		id = str(entity.id)
+		title = str(entity.title)
+		texture = entity.texture as Texture2D
+		stack_size = maxi(1, entity.stack_size)
+		item_weight = maxf(0.0, entity.item_weight)
+		if entity is PickupItem:
+			hunger_restore = entity.hunger_restore
+			stamina_restore = entity.stamina_restore
+			hp_restore = entity.hp_restore
+
+
+static var _definitions: Dictionary = {}
+
+
+static func get_definition(item_id: String) -> Definition:
+	if not _definitions.has(item_id):
+		var entity := create(item_id)
+		if entity == null:
+			return null
+		_definitions[item_id] = Definition.new(entity)
+		entity.free()
+	return _definitions[item_id]

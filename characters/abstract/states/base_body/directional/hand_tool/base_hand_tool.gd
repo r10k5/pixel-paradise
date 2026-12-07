@@ -23,6 +23,9 @@ func enter() -> void:
 	_attack_active = false
 	if base_body is Player:
 		var player := base_body as Player
+		if player.container_open:
+			transition.emit(self, return_idle_state)
+			return
 		var stats := player.get_node_or_null("SurvivalStats") as SurvivalStats
 		if stats != null:
 			if not stats.can_attack() or not stats.spend_stamina(SurvivalStats.ATTACK_COST):
@@ -83,7 +86,7 @@ func _on_frame_changed() -> void:
 	_update_tool_collision()
 
 func _update_tool_collision() -> void:
-	if _tool_collision == null or _sprite == null:
+	if not _attack_active or _tool_collision == null or _sprite == null:
 		return
 	var on_hit_frame := _sprite.frame >= HIT_FRAME_START and _sprite.frame <= HIT_FRAME_END
 	var active := on_hit_frame and _is_hand_tool_state()

@@ -9,9 +9,6 @@ const SHADOW_GRASS = preload("res://statics/pick-up-items/shadow_grass.tscn")
 const OAK_ROOT = preload("res://statics/pick-up-items/oak_root.tscn")
 const ELF_TEAR = preload("res://statics/pick-up-items/elf_tear.tscn")
 const BOMB_SCENE = preload("res://statics/bomb/bomb.tscn")
-const BOMB_ITEM_SCENE = preload("res://statics/bomb/bomb_item.tscn")
-const AXE_ITEM_SCENE = preload("res://statics/tools/axe_base.tscn")
-const PICKAXE_ITEM_SCENE = preload("res://statics/tools/pickaxe_base.tscn")
 const CHEST_SCENE = preload("res://statics/chest/chest.tscn")
 const BOMB_ITEM_ID := "item:bomb"
 
@@ -83,7 +80,7 @@ func _ready() -> void:
 	inventory.setup(player.inventory, player)
 	full_inventory.connect_inventory(player.inventory)
 	chest_transfer_ui.closed.connect(_on_chest_transfer_closed)
-	InventoryPersistence.load(player.inventory, PlayerProfile.player_id)
+	var inventory_loaded := InventoryPersistence.load(player.inventory, PlayerProfile.player_id)
 	if survival_hud != null and survival_hud.has_method("bind"):
 		survival_hud.bind(player.survival)
 	if toast_manager != null and player.survival != null:
@@ -91,8 +88,8 @@ func _ready() -> void:
 		add_child(_toast_bridge)
 		_toast_bridge.bind(toast_manager, player.survival)
 	_setup_dying_flow()
-	_give_starting_tools()
-	_give_debug_bombs()
+	if not inventory_loaded:
+		_initialize_starting_inventory()
 	world_generator.world_generated.connect(_on_world_generated)
 	world_generator.chunk_generated.connect(_on_chunk_generated)
 
@@ -212,22 +209,31 @@ func _spawn_biome_decorations(chunk: Vector2i) -> void:
 			continue
 		_spawn_entity(entity_id, packed, tile, chunk)
 
-func _give_starting_tools() -> void:
-	var axe := AXE_ITEM_SCENE.instantiate() as BaseEntity
-	var pickaxe := PICKAXE_ITEM_SCENE.instantiate() as BaseEntity
-	player.inventory.add_item(axe)
-	player.inventory.add_item(pickaxe)
-
-func _give_debug_bombs() -> void:
-	if debug_start_bombs <= 0:
-		return
-	for _i in debug_start_bombs:
-		var item := BOMB_ITEM_SCENE.instantiate() as BaseEntity
-		if not player.inventory.add_item(item):
-			break
+func _initialize_starting_inventory() -> void:
+	var slots: Array = []
+	var remaining_weight := player.inventory.max_weight
+	for entry in [
+		{"item_id": "item:axe", "count": 1},
+		{"item_id": "item:pickaxe", "count": 1},
+		{"item_id": BOMB_ITEM_ID, "count": debug_start_bombs},
+	]:
+		var definition := ItemFactory.get_definition(entry["item_id"])
+		if definition == null:
+			continue
+		var count: int = entry["count"]
+		if definition.item_weight > 0.0:
+			count = mini(count, floori((remaining_weight + InventoryComponent.WEIGHT_EPSILON) / definition.item_weight))
+		while count > 0 and slots.size() < player.inventory.max_slots:
+			var stack_count := mini(count, definition.stack_size)
+			slots.append({"id": slots.size(), "item_id": definition.id, "count": stack_count})
+			remaining_weight -= definition.item_weight * stack_count
+			count -= stack_count
+	player.inventory.load_from_save_data(slots)
+	if not InventoryPersistence.save(player.inventory, PlayerProfile.player_id):
+		push_warning("Could not save starting inventory")
 
 func _try_place_bomb() -> void:
-	if _respawn_in_progress or player.is_dead or _is_player_downed():
+	if _respawn_in_progress or player.container_open or player.is_dead or _is_player_downed():
 		return
 	if not player.inventory.consume_one_by_item_id(BOMB_ITEM_ID):
 		return
@@ -249,6 +255,7 @@ func _setup_dying_flow() -> void:
 	stats.state_changed.connect(_on_survival_state_changed)
 	if dying_overlay != null:
 		dying_overlay.surrender_pressed.connect(_on_surrender_pressed)
+	_on_survival_state_changed(stats.current_state)
 
 
 func _on_dying_countdown_changed(remaining_sec: float) -> void:
@@ -455,18 +462,12 @@ func _show_pickup_toast(item_id: String, count: int) -> bool:
 
 
 func _item_display_title(item_id: String) -> String:
-	var entity := ItemFactory.create(item_id)
-	if entity == null:
-		return item_id
-	var title := str(entity.title)
-	entity.queue_free()
-	if title.is_empty():
-		return item_id
-	return title
+	var definition := ItemFactory.get_definition(item_id)
+	return definition.title if definition != null and not definition.title.is_empty() else item_id
 
 
 func _on_item_pick_up(item: BaseEntity) -> void:
-	if not is_instance_valid(item):
+	if not is_instance_valid(item) or item.is_queued_for_deletion():
 		return
 	var item_id := str(item.id)
 	if item_id.is_empty():
@@ -496,21 +497,25 @@ func _spawn_nearby_chests() -> void:
 			continue
 		child.queue_free()
 
+	var world_seed := world_generator.get_map_seed()
+	var cell: Vector2i = multiverse_manager.get_current_grid_pos() if multiverse_manager != null else Vector2i.ZERO
 	var offsets := [Vector2(80, 0), Vector2(-80, 32)]
 	for i in range(offsets.size()):
 		var chest := CHEST_SCENE.instantiate() as Chest
-		chests_container.add_child(chest)
-		chest.global_position = player.global_position + offsets[i]
-		chest.chest_uid = "debug_chest_%d" % i
+		chest.position = chests_container.to_local(player.global_position + offsets[i])
+		chest.chest_uid = "debug_chest_%d_%d_%d_%d" % [world_seed, cell.x, cell.y, i]
 		chest.loot_table_id = "forest_normal"
-		chest.loot_seed = world_generator.get_map_seed() + i if world_generator != null else i + 1
+		chest.loot_seed = world_seed + i
 		chest.storage_opened.connect(_on_chest_storage_opened)
+		chests_container.add_child(chest)
 
 func _on_chest_storage_opened(chest: Chest) -> void:
 	if chest_transfer_ui.is_open():
+		if chest_transfer_ui.is_showing(chest):
+			return
 		chest_transfer_ui.close()
 	full_inventory.suspend_for_chest_transfer()
-	chest_transfer_ui.open(chest, player.inventory)
+	chest_transfer_ui.open(chest, player)
 
 func _on_chest_transfer_closed() -> void:
 	full_inventory.resume_after_chest_transfer()

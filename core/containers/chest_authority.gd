@@ -7,9 +7,9 @@ const MAX_INTERACT_DISTANCE := 80.0
 
 
 static func request_open(chest: Chest, player: Player) -> bool:
-	if chest == null or player == null:
+	if not is_instance_valid(chest) or not is_instance_valid(player):
 		return false
-	if not _is_in_range(chest, player):
+	if player.is_dead or player.is_downed() or not is_in_range(chest, player):
 		return false
 	if chest.state == Chest.ChestState.OPEN:
 		return true
@@ -19,10 +19,9 @@ static func request_open(chest: Chest, player: Player) -> bool:
 
 
 static func request_close(chest: Chest, _player: Player) -> void:
-	if chest == null:
+	if not is_instance_valid(chest):
 		return
 	chest.close_storage()
-	ChestPersistence.save(chest)
 
 
 static func request_bulk_move(
@@ -32,19 +31,22 @@ static func request_bulk_move(
 	item_id_filter: String = ""
 ) -> ChestTransferResult:
 	var result := ChestTransferResult.new()
-	if from_inv == null or to_inv == null:
+	if not is_instance_valid(from_inv) or not is_instance_valid(to_inv):
 		result.message = "Invalid inventory"
 		return result
 	var filter_id := ""
 	if mode == BulkMode.SIMILAR:
+		if item_id_filter.is_empty():
+			result.message = "Выберите предмет в сетке"
+			return result
 		filter_id = item_id_filter
 	var dict := from_inv.move_all_matching(to_inv, filter_id)
 	result.partial = dict.get("partial", false)
 	result.moved_stacks = dict.get("moved_stacks", 0)
-	if result.partial:
+	if dict.get("save_failed", false):
+		result.message = "Не удалось сохранить перенос"
+	elif result.partial:
 		result.message = "Не всё поместилось"
-	if result.moved_stacks > 0 and chest_from_inventories(from_inv, to_inv):
-		_save_chest_if_known(from_inv, to_inv)
 	return result
 
 
@@ -54,28 +56,19 @@ static func request_direct_deposit(
 	slot_id: int,
 	player: Player
 ) -> bool:
-	if chest == null or player_inv == null or player == null:
+	if not is_instance_valid(chest) or not is_instance_valid(player_inv) or not is_instance_valid(player):
 		return false
-	if not _is_in_range(chest, player):
+	if not is_in_range(chest, player):
 		return false
-	if not player_inv.is_valid_slot(slot_id):
+	if player.is_dead or player.is_downed() or player.inventory != player_inv or not is_instance_valid(chest.storage):
 		return false
-	var inv_item := player_inv.get_item(slot_id)
-	if inv_item.is_empty():
-		return false
-	var target_slot := chest.storage.find_accepting_slot(inv_item.item, inv_item.count)
-	if target_slot < 0:
-		return false
-	if not InventoryComponent.transfer_between(player_inv, slot_id, chest.storage, target_slot):
-		return false
-	ChestPersistence.save(chest)
-	return true
+	return player_inv.move_slot_to(chest.storage, slot_id)
 
 
-static func _is_in_range(chest: Chest, player: Player) -> bool:
-	if chest == null or player == null:
+static func is_in_range(chest: Chest, player: Player) -> bool:
+	if not is_instance_valid(chest) or not is_instance_valid(player):
 		return false
-	if chest.is_player_in_range():
+	if player in chest.entities_near:
 		return true
 	return chest.global_position.distance_to(player.global_position) <= MAX_INTERACT_DISTANCE
 
@@ -100,14 +93,3 @@ static func _storage_is_empty(storage: InventoryComponent) -> bool:
 		if not slot_item.is_empty():
 			return false
 	return true
-
-
-static func chest_from_inventories(from_inv: InventoryComponent, to_inv: InventoryComponent) -> bool:
-	return from_inv.get_parent() is Chest or to_inv.get_parent() is Chest
-
-
-static func _save_chest_if_known(from_inv: InventoryComponent, to_inv: InventoryComponent) -> void:
-	if from_inv.get_parent() is Chest:
-		ChestPersistence.save(from_inv.get_parent() as Chest)
-	if to_inv.get_parent() is Chest:
-		ChestPersistence.save(to_inv.get_parent() as Chest)

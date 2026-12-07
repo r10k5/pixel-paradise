@@ -9,6 +9,7 @@ signal closed
 @onready var warning_label: Label = $MarginContainer/VBoxContainer/WarningLabel
 
 var _chest: Chest
+var _player: Player
 
 func _ready() -> void:
 	visible = false
@@ -19,10 +20,13 @@ func _ready() -> void:
 	warning_label.visible = false
 
 
-func open(chest: Chest, player_inventory: InventoryComponent) -> void:
-	if chest == null or chest.storage == null or player_inventory == null:
+func open(chest: Chest, player: Player) -> void:
+	if not is_instance_valid(chest) or not is_instance_valid(player) or player.inventory == null:
 		return
 	_chest = chest
+	_player = player
+	_player.set_container_open(true)
+	var player_inventory := player.inventory
 	chest.can_interact = false
 	chest_panel.bind(chest.storage)
 	player_panel.bind(player_inventory)
@@ -38,17 +42,42 @@ func close() -> void:
 	if not visible:
 		return
 	visible = false
+	container_manager.bind_inventories(null, null)
 	chest_panel.unbind()
 	player_panel.unbind()
-	if _chest != null:
+	if is_instance_valid(_chest):
 		_chest.can_interact = true
-		ChestAuthority.request_close(_chest, _find_player())
+		ChestAuthority.request_close(_chest, _player)
 	_chest = null
+	_unlock_player()
 	closed.emit()
+
+
+func _exit_tree() -> void:
+	_unlock_player()
+
+
+func _unlock_player() -> void:
+	if is_instance_valid(_player):
+		_player.set_container_open(false)
+	_player = null
+
+
+func is_showing(chest: Chest) -> bool:
+	return visible and _chest == chest
 
 
 func is_open() -> bool:
 	return visible
+
+
+func _process(_delta: float) -> void:
+	if not visible:
+		return
+	if (not is_instance_valid(_chest) or _chest.is_queued_for_deletion()
+			or not is_instance_valid(_player) or _player.is_dead or _player.is_downed()
+			or not ChestAuthority.is_in_range(_chest, _player)):
+		close()
 
 
 func show_warning(text: String) -> void:
@@ -56,13 +85,3 @@ func show_warning(text: String) -> void:
 		return
 	warning_label.text = text
 	warning_label.visible = not text.is_empty()
-
-
-func _find_player() -> Player:
-	var tree := get_tree()
-	if tree == null:
-		return null
-	for node in tree.get_nodes_in_group("player"):
-		if node is Player:
-			return node as Player
-	return null

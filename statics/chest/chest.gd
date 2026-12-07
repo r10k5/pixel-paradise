@@ -30,8 +30,8 @@ func _ready() -> void:
 	add_to_group("chests")
 	collision_layer = PhysicsLayers.SOLID
 	collision_mask = 0
-	if chest_uid.is_empty():
-		chest_uid = "chest_%d" % get_instance_id()
+	if chest_uid.is_empty() and owner != null:
+		chest_uid = "placed_" + ("%s:%s" % [owner.scene_file_path, owner.get_path_to(self)]).sha256_text()
 	super._ready()
 	id = "interact-entity:chest"
 	can_be_destroyed = false
@@ -62,7 +62,6 @@ func open_storage() -> void:
 func close_storage() -> void:
 	state = ChestState.CLOSED
 	play_animation("idle")
-	ChestPersistence.save(self)
 
 
 func set_highlight(enabled: bool) -> void:

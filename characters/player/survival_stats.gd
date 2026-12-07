@@ -7,12 +7,13 @@ signal hp_changed(value: float)
 signal state_changed(state: SurvivalState)
 signal dying_countdown_changed(remaining_sec: float)
 signal dying_finished()
+signal rescued()
 
 enum SurvivalState { HEALTHY, HUNGRY, EXHAUSTED, DYING }
 
-@export var max_hp: float = 100.0
-@export var max_stamina: float = 100.0
-@export var max_hunger: float = 100.0
+@export_range(1.0, 1000.0, 1.0, "or_greater") var max_hp: float = 100.0
+@export_range(1.0, 1000.0, 1.0, "or_greater") var max_stamina: float = 100.0
+@export_range(1.0, 1000.0, 1.0, "or_greater") var max_hunger: float = 100.0
 
 @export var hunger_decay_per_sec: float = 0.15
 @export var hunger_sprint_extra_per_sec: float = 1.0
@@ -31,7 +32,6 @@ var is_sprinting: bool = false
 var is_in_hand_tool: bool = false
 var is_working: bool = false
 
-var _rest_timer: float = 0.0
 var _dying_timer: float = 0.0
 var _dying_resolved: bool = false
 var _last_dying_seconds_emit: int = -1
@@ -39,10 +39,9 @@ var _last_hunger_emit: int = 100
 var _last_stamina_emit: int = 100
 var _is_near_safe_zone: bool = false
 var _safe_zone_check_accum: float = 0.0
-const REST_DURATION := 10.0
-const REST_HEAL_AMOUNT := 5.0
 const DYING_DURATION := 60.0
-const HUNGER_BLOCK_STAMINA_REGEN := 30.0
+const LOW_HUNGER_THRESHOLD := 30.0
+const HUNGRY_STAMINA_REGEN_MULTIPLIER := 0.5
 const HUNGER_SLOW_THRESHOLD := 10.0
 const CRITICAL_RATIO := 0.2
 const SAFE_ZONE_CHECK_INTERVAL := 0.5
@@ -55,15 +54,23 @@ const SPRINT_COST := 5.0
 
 
 func _ready() -> void:
+	max_hp = _valid_maximum(max_hp)
+	max_stamina = _valid_maximum(max_stamina)
+	max_hunger = _valid_maximum(max_hunger)
 	hp = max_hp
 	stamina = max_stamina
 	hunger = max_hunger
 	_last_hunger_emit = int(hunger)
 	_last_stamina_emit = int(stamina)
-	_emit_all()
-	SurvivalPersistence.load(self, PlayerProfile.player_id)
+	if not SurvivalPersistence.load(self, PlayerProfile.player_id):
+		sync_display()
 	_last_hunger_emit = int(hunger)
 	_last_stamina_emit = int(stamina)
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(_player):
+		save()
 
 
 func _physics_process(delta: float) -> void:
@@ -76,17 +83,20 @@ func _physics_process(delta: float) -> void:
 	_tick_hunger(delta)
 	_tick_stamina(delta)
 	_tick_starvation_damage(delta)
-	_tick_rest_heal(delta)
 	_tick_dying(delta)
 	_update_state()
 
 
 func is_spending_stamina() -> bool:
-	if is_sprinting or is_in_hand_tool or is_working:
-		return true
-	if _player != null and _player.inventory.get_total_weight() > heavy_weight_threshold:
-		return true
-	return false
+	return is_sprinting or is_in_hand_tool or is_working or is_moving_with_heavy_load()
+
+
+func is_moving_with_heavy_load() -> bool:
+	return (
+		_player != null and _player.inventory != null
+		and not _player.get_real_velocity().is_zero_approx()
+		and _player.inventory.get_total_weight() > heavy_weight_threshold
+	)
 
 
 func can_sprint() -> bool:
@@ -115,21 +125,23 @@ func get_move_speed_multiplier() -> float:
 
 
 func apply_damage(amount: float) -> void:
-	if amount <= 0.0:
+	if not is_finite(amount) or amount <= 0.0 or hp <= 0.0:
 		return
 	hp = maxf(0.0, hp - amount)
-	hp_changed.emit(hp)
 	if hp <= 0.0:
 		_enter_dying()
+	hp_changed.emit(hp)
 
 
 func heal(amount: float) -> void:
-	if amount <= 0.0:
+	if not is_finite(amount) or amount <= 0.0:
 		return
 	hp = minf(max_hp, hp + amount)
-	hp_changed.emit(hp)
 	if current_state == SurvivalState.DYING and hp > max_hp * CRITICAL_RATIO:
 		_exit_dying()
+		rescued.emit()
+		save()
+	hp_changed.emit(hp)
 
 
 func restore_hunger(amount: float) -> void:
@@ -180,11 +192,10 @@ func _tick_hunger(delta: float) -> void:
 
 
 func _tick_stamina(delta: float) -> void:
-	if is_spending_stamina():
+	if is_spending_stamina() or hunger <= 0.0:
 		return
-	if hunger < HUNGER_BLOCK_STAMINA_REGEN:
-		return
-	stamina = minf(max_stamina, stamina + stamina_regen_per_sec * delta)
+	var multiplier := HUNGRY_STAMINA_REGEN_MULTIPLIER if hunger < LOW_HUNGER_THRESHOLD else 1.0
+	stamina = minf(max_stamina, stamina + stamina_regen_per_sec * multiplier * delta)
 	_emit_stamina_if_changed()
 
 
@@ -208,24 +219,6 @@ func _tick_starvation_damage(delta: float) -> void:
 	apply_damage(2.0 * delta)
 
 
-func _tick_rest_heal(delta: float) -> void:
-	if _player == null:
-		return
-	if hunger < HUNGER_BLOCK_STAMINA_REGEN:
-		_rest_timer = 0.0
-		return
-	if not _player.velocity.is_zero_approx():
-		_rest_timer = 0.0
-		return
-	if not _is_near_safe_zone:
-		_rest_timer = 0.0
-		return
-	_rest_timer += delta
-	if _rest_timer >= REST_DURATION:
-		heal(REST_HEAL_AMOUNT)
-		_rest_timer = 0.0
-
-
 func get_dying_time_remaining() -> float:
 	return maxf(0.0, _dying_timer)
 
@@ -243,7 +236,7 @@ func revive_to_full() -> void:
 func _tick_dying(delta: float) -> void:
 	if current_state != SurvivalState.DYING:
 		return
-	_dying_timer -= delta
+	_dying_timer = maxf(0.0, _dying_timer - delta)
 	_emit_dying_countdown_if_changed()
 	if _dying_timer <= 0.0 and not _dying_resolved:
 		_dying_resolved = true
@@ -270,6 +263,7 @@ func _enter_dying() -> void:
 	if _player != null and not _player.is_dead:
 		_player.velocity = Vector2.ZERO
 		_player.death.emit()
+	save()
 
 
 func _exit_dying() -> void:
@@ -288,7 +282,7 @@ func _update_state() -> void:
 		new_state = SurvivalState.DYING
 	elif stamina <= 0.0:
 		new_state = SurvivalState.EXHAUSTED
-	elif hunger < HUNGER_BLOCK_STAMINA_REGEN or hp < max_hp * CRITICAL_RATIO:
+	elif hunger < LOW_HUNGER_THRESHOLD:
 		new_state = SurvivalState.HUNGRY
 	else:
 		new_state = SurvivalState.HEALTHY
@@ -305,8 +299,28 @@ func sync_display() -> void:
 	state_changed.emit(current_state)
 
 
-func _emit_all() -> void:
+static func _valid_maximum(value: float) -> float:
+	return maxf(1.0, value) if is_finite(value) else 100.0
+
+
+func restore_snapshot(data: Dictionary) -> void:
+	hp = _saved_value(data.get("hp"), max_hp)
+	hunger = _saved_value(data.get("hunger"), max_hunger)
+	stamina = _saved_value(data.get("stamina"), max_stamina)
+	if hp <= 0.0 or (data.get("dying", false) == true and hp <= max_hp * CRITICAL_RATIO):
+		current_state = SurvivalState.DYING
+		_dying_timer = _saved_value(data.get("dying_remaining"), DYING_DURATION)
+		_dying_resolved = false
+		_last_dying_seconds_emit = -1
+	else:
+		_update_state()
 	sync_display()
+
+
+static func _saved_value(value: Variant, maximum: float) -> float:
+	if (value is float or value is int) and is_finite(float(value)):
+		return clampf(float(value), 0.0, maximum)
+	return maximum
 
 
 func save() -> void:

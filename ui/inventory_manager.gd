@@ -35,7 +35,7 @@ func setup(inventory: InventoryComponent, player: Player) -> void:
 func _on_item_add(item: InventoryItem) -> void:
 	_refresh_slot(item.id)
 
-func _on_item_drop(_item: BaseEntity, _count: int) -> void:
+func _on_item_drop(_item: ItemFactory.Definition, _count: int) -> void:
 	for slot in range(HOTBAR_SLOTS):
 		_refresh_slot(slot)
 

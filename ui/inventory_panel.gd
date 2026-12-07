@@ -3,6 +3,9 @@ extends Control
 class_name InventoryPanel
 
 signal exit_pressed
+signal selection_changed
+
+const GRID_CELL_SIZE := Vector2(48, 52)
 
 @onready var inventory_grid: GridContainer = $InventoryContainer/InventoryGrid
 @onready var exit_button_container: PanelContainer = $ExitButtonContainer
@@ -39,6 +42,12 @@ func refresh_all() -> void:
 		if child is InventoryCell:
 			(child as InventoryCell).refresh()
 
+func clear_selection() -> void:
+	_selected_slot_id = -1
+	for cell in _cells:
+		cell.set_selected(false)
+
+
 func get_selected_item_id() -> String:
 	if _selected_slot_id < 0 or _inventory == null:
 		return ""
@@ -50,6 +59,7 @@ func get_selected_item_id() -> String:
 
 func _build_grid() -> void:
 	for child in inventory_grid.get_children():
+		inventory_grid.remove_child(child)
 		child.queue_free()
 	_cells.clear()
 	_selected_slot_id = -1
@@ -57,6 +67,7 @@ func _build_grid() -> void:
 		return
 	for slot_item in _inventory.get_items():
 		var cell := inventory_cell_scene.instantiate() as InventoryCell
+		cell.custom_minimum_size = GRID_CELL_SIZE
 		cell.bind(_inventory, slot_item.id)
 		cell.cell_pressed.connect(_on_cell_pressed)
 		inventory_grid.add_child(cell)
@@ -65,6 +76,7 @@ func _build_grid() -> void:
 
 func _on_cell_pressed(cell: InventoryCell) -> void:
 	_selected_slot_id = cell.slot_id
+	selection_changed.emit()
 	for c in _cells:
 		c.set_selected(c == cell)
 
@@ -87,7 +99,7 @@ func _disconnect_inventory(inventory: InventoryComponent) -> void:
 func _on_inventory_changed(item: InventoryItem) -> void:
 	_refresh_slot(item.id)
 
-func _on_inventory_changed_drop(_item: BaseEntity, _count: int) -> void:
+func _on_inventory_changed_drop(_item: ItemFactory.Definition, _count: int) -> void:
 	refresh_all()
 
 func _on_contents_changed() -> void:

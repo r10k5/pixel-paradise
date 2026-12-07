@@ -4,13 +4,15 @@ extends Node
 @export var max_slots: int = 50
 @export var max_weight: float = 100.0
 
-signal item_drop(item: BaseEntity, count: int)
+signal item_drop(item: ItemFactory.Definition, count: int)
 signal item_add(item: InventoryItem)
 signal contents_changed
 signal weight_changed(current_weight: float, max_weight_limit: float)
 
-var _items: Dictionary = {}
-var _item_id_index_map: Dictionary = {}
+const WEIGHT_EPSILON := 0.0001
+
+var _items: Array[InventoryItem] = []
+var _revision: int = 0
 
 
 func _ready() -> void:
@@ -19,175 +21,128 @@ func _ready() -> void:
 
 func _init_slots() -> void:
 	_items.clear()
-	_item_id_index_map.clear()
-	for i in range(max_slots):
+	for id in range(max_slots):
 		var slot := InventoryItem.new()
-		slot.id = i
-		_items[i] = slot
-	_emit_weight()
-
-
-func _is_valid_id(id: int) -> bool:
-	return id in _items
+		slot.id = id
+		_items.append(slot)
 
 
 func is_valid_slot(id: int) -> bool:
-	return _is_valid_id(id)
-
-
-func find_accepting_slot(item: BaseEntity, count: int) -> int:
-	return _find_accepting_slot(item, count)
+	return id >= 0 and id < _items.size()
 
 
 func get_item(id: int) -> InventoryItem:
-	if _is_valid_id(id):
-		return _items[id]
-	return null
+	return _items[id] if is_valid_slot(id) else null
 
 
-func get_items() -> Array:
-	return _items.values()
+func get_items() -> Array[InventoryItem]:
+	return _items.duplicate()
 
 
 func get_total_weight() -> float:
 	var total := 0.0
-	for slot_id in _items:
-		var inventory_item: InventoryItem = _items[slot_id]
-		if inventory_item.is_empty():
-			continue
-		total += inventory_item.item.item_weight * float(inventory_item.count)
+	for slot in _items:
+		if not slot.is_empty():
+			total += slot.item.item_weight * slot.count
 	return total
 
 
-func can_fit(item: BaseEntity, count: int = 1, exclude_slot_id: int = -1) -> bool:
-	if item == null or count <= 0:
-		return false
-	var current_weight := get_total_weight()
-	if exclude_slot_id >= 0 and _is_valid_id(exclude_slot_id):
-		var excluded: InventoryItem = _items[exclude_slot_id]
-		if not excluded.is_empty():
-			current_weight -= excluded.item.item_weight * float(excluded.count)
-	var added_weight := item.item_weight * float(count)
-	if current_weight + added_weight > max_weight + 0.0001:
-		return false
-	var remaining := count
-	if item.id in _item_id_index_map:
-		var slot_id: int = _item_id_index_map[item.id]
-		var slot_item: InventoryItem = _items[slot_id]
-		var space := item.stack_size - slot_item.count
-		remaining -= maxi(0, space)
-	if remaining <= 0:
-		return true
-	for slot_item in _items.values():
-		if slot_item.is_empty():
-			var put := mini(remaining, item.stack_size)
-			remaining -= put
-			if remaining <= 0:
-				return true
-	return remaining <= 0
+func _set_slot(slot: InventoryItem, item: ItemFactory.Definition, count: int) -> void:
+	_revision += 1
+	slot.revision = _revision
+	slot.item = item if count > 0 else null
+	slot.count = count
 
 
-func _rebuild_id_map() -> void:
-	_item_id_index_map.clear()
-	for slot_id in _items:
-		var inventory_item: InventoryItem = _items[slot_id]
-		if inventory_item.is_empty():
-			continue
-		if inventory_item.item.id not in _item_id_index_map:
-			_item_id_index_map[inventory_item.item.id] = slot_id
-
-
-func _notify_slot(slot_id: int) -> void:
-	if _is_valid_id(slot_id):
-		item_add.emit(_items[slot_id])
-	_emit_weight()
-
-
-func _emit_weight() -> void:
+func _notify(ids: Array[int]) -> void:
+	for id in ids:
+		item_add.emit(_items[id])
 	weight_changed.emit(get_total_weight(), max_weight)
+	contents_changed.emit()
 
 
-func _clear_slot(slot_id: int) -> void:
-	_items[slot_id].item = null
-	_items[slot_id].count = 1
+func _allows_weight_change(delta: float) -> bool:
+	return delta <= 0.0 or get_total_weight() + delta <= max_weight + WEIGHT_EPSILON
 
 
-func _set_slot(slot_id: int, item: BaseEntity, count: int) -> void:
-	_items[slot_id].item = item
-	_items[slot_id].count = count
-
-
-func _stack_limit(item: BaseEntity) -> int:
-	if item == null:
-		return 99
-	return maxi(1, item.stack_size)
+func _units_by_weight(item: ItemFactory.Definition, requested: int) -> int:
+	if item.item_weight <= 0.0:
+		return requested
+	var available := maxf(0.0, max_weight + WEIGHT_EPSILON - get_total_weight())
+	return mini(requested, floori(available / item.item_weight))
 
 
 func add_item_by_id(item_id: String, count: int = 1) -> bool:
-	var entity := ItemFactory.create(item_id)
-	if entity == null:
-		return false
-	return add_item_stack(entity, count)
+	return _add_definition(ItemFactory.get_definition(item_id), count)
 
 
 func add_item_stack(item: BaseEntity, count: int) -> bool:
-	if item == null or count <= 0:
+	if not is_instance_valid(item):
 		return false
-	if not can_fit(item, count):
-		return false
-	var remaining := count
-	if item.id in _item_id_index_map:
-		var index: int = _item_id_index_map[item.id]
-		var slot_item: InventoryItem = _items[index]
-		var space := _stack_limit(item) - slot_item.count
-		if space > 0:
-			var add := mini(remaining, space)
-			slot_item.count += add
-			remaining -= add
-			_rebuild_id_map()
-			_notify_slot(index)
-	if remaining <= 0:
-		return true
-	for slot_item in _items.values():
-		if remaining <= 0:
-			break
-		if not slot_item.is_empty():
-			continue
-		var put := mini(remaining, _stack_limit(item))
-		_set_slot(slot_item.id, item, put)
-		remaining -= put
-		_rebuild_id_map()
-		_notify_slot(slot_item.id)
-	return remaining <= 0
+	return _add_definition(ItemFactory.Definition.new(item), count)
 
 
 func add_item(item: BaseEntity) -> bool:
 	return add_item_stack(item, 1)
 
 
+func _add_definition(item: ItemFactory.Definition, count: int) -> bool:
+	if item == null or count <= 0 or _units_by_weight(item, count) < count:
+		return false
+	var targets: Array[InventoryItem] = []
+	var capacity := 0
+	for slot in _items:
+		if not slot.is_empty() and slot.item.id == item.id and slot.count < item.stack_size:
+			targets.append(slot)
+			capacity += item.stack_size - slot.count
+	for slot in _items:
+		if capacity >= count:
+			break
+		if slot.is_empty():
+			targets.append(slot)
+			capacity += item.stack_size
+	if capacity < count:
+		return false
+	var changed: Array[int] = []
+	var snapshots := {}
+	var remaining := count
+	for slot in targets:
+		var added := mini(remaining, item.stack_size - slot.count)
+		_remember(snapshots, slot)
+		_set_slot(slot, item, slot.count + added)
+		changed.append(slot.id)
+		remaining -= added
+		if remaining == 0:
+			break
+	if not _persist_player_change(snapshots):
+		return false
+	_notify(changed)
+	return true
+
+
 func consume_one_by_item_id(item_id: String) -> bool:
-	for slot_id in _items:
-		var inventory_item: InventoryItem = _items[slot_id]
-		if inventory_item.is_empty() or inventory_item.item.id != item_id:
-			continue
-		if inventory_item.count <= 1:
-			_clear_slot(slot_id)
-		else:
-			inventory_item.count -= 1
-		_rebuild_id_map()
-		_notify_slot(slot_id)
-		return true
+	for slot in _items:
+		if not slot.is_empty() and slot.item.id == item_id:
+			var snapshots := {}
+			_remember(snapshots, slot)
+			_set_slot(slot, slot.item, slot.count - 1)
+			if not _persist_player_change(snapshots):
+				return false
+			_notify([slot.id])
+			return true
 	return false
 
 
 func remove_item(id: int) -> bool:
-	if not _is_valid_id(id):
+	var slot := get_item(id)
+	if slot == null or slot.is_empty():
 		return false
-	if _items[id].item == null:
+	var snapshots := {}
+	_remember(snapshots, slot)
+	_set_slot(slot, null, 0)
+	if not _persist_player_change(snapshots):
 		return false
-	_clear_slot(id)
-	_rebuild_id_map()
-	_notify_slot(id)
+	_notify([id])
 	return true
 
 
@@ -195,72 +150,97 @@ func swap_items(source_id: int, target_id: int) -> bool:
 	return transfer_between(self, source_id, self, target_id)
 
 
-## Переносит стаки item_id в other, пока не перенесено count штук или слоты кончились. Возвращает остаток.
 func try_move_stack_to(other: InventoryComponent, item_id: String, count: int) -> int:
-	if other == null or item_id.is_empty() or count <= 0:
+	if item_id.is_empty() or count <= 0:
 		return count
-	var remaining := count
-	for slot_id in range(max_slots):
-		if remaining <= 0:
-			break
-		var inv_item := get_item(slot_id)
-		if inv_item.is_empty() or str(inv_item.item.id) != item_id:
-			continue
-		var target_slot := other._find_accepting_slot(inv_item.item, inv_item.count)
-		if target_slot < 0:
-			continue
-		var stack_count := inv_item.count
-		if not transfer_between(self, slot_id, other, target_slot):
-			continue
-		remaining -= stack_count
-	return maxi(0, remaining)
+	return count - int(_move_matching(other, item_id, count)["moved_count"])
 
 
 func move_all_matching(other: InventoryComponent, item_id: String = "") -> Dictionary:
-	var result := {"partial": false, "moved_stacks": 0}
-	if other == null or other == self:
+	return _move_matching(other, item_id, -1)
+
+
+func move_slot_to(other: InventoryComponent, slot_id: int) -> bool:
+	if not is_valid_slot(slot_id):
+		return false
+	return _move_matching(other, "", -1, slot_id)["moved_count"] > 0
+
+
+func _move_matching(other: InventoryComponent, item_id: String, limit: int, source_id: int = -1) -> Dictionary:
+	var result := {"partial": false, "moved_stacks": 0, "moved_count": 0, "save_failed": false}
+	if not is_instance_valid(other) or other == self:
 		return result
-	var changed := false
-	for slot_id in range(max_slots):
-		var inv_item := get_item(slot_id)
-		if inv_item.is_empty():
+	var source_changes: Array[int] = []
+	var target_changes: Array[int] = []
+	var snapshots := {}
+	var remaining := limit
+	for source in _items:
+		if source_id >= 0 and source.id != source_id:
 			continue
-		if not item_id.is_empty() and str(inv_item.item.id) != item_id:
+		if remaining == 0:
+			break
+		if source.is_empty() or (not item_id.is_empty() and source.item.id != item_id):
 			continue
-		while true:
-			inv_item = get_item(slot_id)
-			if inv_item.is_empty():
-				break
-			var target_slot := other._find_accepting_slot(inv_item.item, inv_item.count)
-			if target_slot < 0:
-				result["partial"] = true
-				break
-			if not transfer_between(self, slot_id, other, target_slot):
-				result["partial"] = true
-				break
+		var requested := source.count if remaining < 0 else mini(source.count, remaining)
+		var capacity := other._units_by_weight(source.item, requested)
+		var left := capacity
+		for merge in [true, false]:
+			for target in other._items:
+				if left == 0:
+					break
+				if merge:
+					if target.is_empty() or target.item.id != source.item.id:
+						continue
+				elif not target.is_empty():
+					continue
+				var units := mini(left, source.item.stack_size - target.count)
+				if units <= 0:
+					continue
+				_remember(snapshots, source)
+				_remember(snapshots, target)
+				other._set_slot(target, source.item, target.count + units)
+				_set_slot(source, source.item, source.count - units)
+				left -= units
+				if not target_changes.has(target.id):
+					target_changes.append(target.id)
+		var moved := capacity - left
+		if moved > 0:
+			source_changes.append(source.id)
 			result["moved_stacks"] += 1
-			changed = true
-	if changed:
-		contents_changed.emit()
-		if other != self:
-			other.contents_changed.emit()
+			result["moved_count"] += moved
+			if remaining > 0:
+				remaining -= moved
+		if moved < requested:
+			result["partial"] = true
+	if source_changes.is_empty():
+		return result
+	if not InventoryPersistence.commit_transfer(self, other):
+		_restore(snapshots)
+		return {"partial": true, "moved_stacks": 0, "moved_count": 0, "save_failed": true}
+	_notify(source_changes)
+	other._notify(target_changes)
 	return result
 
 
-func _find_accepting_slot(item: BaseEntity, count: int) -> int:
-	if item == null or count <= 0:
-		return -1
-	if item.id in _item_id_index_map:
-		var stack_slot: int = _item_id_index_map[item.id]
-		var stack_item := get_item(stack_slot)
-		if not stack_item.is_empty():
-			var space := _stack_limit(item) - stack_item.count
-			if space > 0:
-				return stack_slot
-	for slot_item in _items.values():
-		if slot_item.is_empty() and can_fit(item, count):
-			return slot_item.id
-	return -1
+func _persist_player_change(snapshots: Dictionary) -> bool:
+	if not get_parent() is Player or InventoryPersistence.save(self, PlayerProfile.player_id):
+		return true
+	_restore(snapshots)
+	push_warning("Player inventory save failed")
+	return false
+
+
+static func _remember(snapshots: Dictionary, slot: InventoryItem) -> void:
+	if not snapshots.has(slot):
+		snapshots[slot] = [slot.item, slot.count, slot.revision]
+
+
+static func _restore(snapshots: Dictionary) -> void:
+	for slot: InventoryItem in snapshots:
+		var before: Array = snapshots[slot]
+		slot.item = before[0]
+		slot.count = before[1]
+		slot.revision = before[2]
 
 
 static func transfer_between(
@@ -269,106 +249,87 @@ static func transfer_between(
 	to_inventory: InventoryComponent,
 	to_id: int
 ) -> bool:
-	if from_inventory == null or to_inventory == null:
+	if not is_instance_valid(from_inventory) or not is_instance_valid(to_inventory):
 		return false
-	if not from_inventory._is_valid_id(from_id) or not to_inventory._is_valid_id(to_id):
-		return false
-	if from_id == to_id and from_inventory == to_inventory:
-		return false
-
-	var source_item := from_inventory.get_item(from_id)
-	var target_item := to_inventory.get_item(to_id)
-	if source_item.is_empty():
+	var source := from_inventory.get_item(from_id)
+	var target := to_inventory.get_item(to_id)
+	if source == null or target == null or source == target or source.is_empty():
 		return false
 
-	if target_item.is_empty():
-		var exclude_slot := from_id if from_inventory == to_inventory else -1
-		if not to_inventory.can_fit(source_item.item, source_item.count, exclude_slot):
+	var snapshots := {}
+	_remember(snapshots, source)
+	_remember(snapshots, target)
+	var same_inventory := from_inventory == to_inventory
+	var source_definition := source.item
+	var source_count := source.count
+	var space := source_definition.stack_size - target.count
+	if target.is_empty() or (target.item.id == source_definition.id and space > 0):
+		var units := mini(source_count, space)
+		if not same_inventory:
+			units = to_inventory._units_by_weight(source_definition, units)
+		if units <= 0 or (target.is_empty() and units < source_count):
 			return false
-		to_inventory._set_slot(to_id, source_item.item, source_item.count)
-		from_inventory._clear_slot(from_id)
-	elif source_item.item.id == target_item.item.id:
-		var limit := to_inventory._stack_limit(source_item.item)
-		var space := limit - target_item.count
-		if space <= 0:
-			var temp_item := source_item.item
-			var temp_count := source_item.count
-			from_inventory._set_slot(from_id, target_item.item, target_item.count)
-			to_inventory._set_slot(to_id, temp_item, temp_count)
-		else:
-			var move_count := mini(space, source_item.count)
-			target_item.count += move_count
-			if source_item.count - move_count <= 0:
-				from_inventory._clear_slot(from_id)
-			else:
-				source_item.count -= move_count
+		to_inventory._set_slot(target, source_definition, target.count + units)
+		from_inventory._set_slot(source, source_definition, source_count - units)
 	else:
-		var temp_item := source_item.item
-		var temp_count := source_item.count
-		from_inventory._set_slot(from_id, target_item.item, target_item.count)
-		to_inventory._set_slot(to_id, temp_item, temp_count)
+		var delta := source_definition.item_weight * source_count - target.item.item_weight * target.count
+		if not same_inventory and not (
+			from_inventory._allows_weight_change(-delta) and to_inventory._allows_weight_change(delta)
+		):
+			return false
+		from_inventory._set_slot(source, target.item, target.count)
+		to_inventory._set_slot(target, source_definition, source_count)
 
-	from_inventory._rebuild_id_map()
-	to_inventory._rebuild_id_map()
-	from_inventory._notify_slot(from_id)
-	to_inventory._notify_slot(to_id)
-	if from_inventory != to_inventory:
-		from_inventory.contents_changed.emit()
-		to_inventory.contents_changed.emit()
+	if not InventoryPersistence.commit_transfer(from_inventory, to_inventory):
+		_restore(snapshots)
+		return false
+	if same_inventory:
+		from_inventory._notify([from_id, to_id])
+	else:
+		from_inventory._notify([from_id])
+		to_inventory._notify([to_id])
 	return true
 
 
 func drop_item(id: int, count: int) -> bool:
-	if not _is_valid_id(id):
+	var slot := get_item(id)
+	if slot == null or slot.is_empty() or count <= 0:
 		return false
-
-	var inventory_item: InventoryItem = _items[id]
-	var inventory_count := inventory_item.count
-	var remaining_count := inventory_count - count
-
-	if remaining_count <= 0:
-		var item := inventory_item.item
-		_clear_slot(id)
-		_rebuild_id_map()
-		item_drop.emit(item, inventory_count)
-		_notify_slot(id)
-		return true
-
-	_items[id].count = remaining_count
-	item_drop.emit(inventory_item.item, count)
-	_notify_slot(id)
+	var item := slot.item
+	var dropped := mini(count, slot.count)
+	var snapshots := {}
+	_remember(snapshots, slot)
+	_set_slot(slot, item, slot.count - dropped)
+	if not _persist_player_change(snapshots):
+		return false
+	item_drop.emit(item, dropped)
+	_notify([id])
 	return true
 
 
 func to_save_data() -> Array:
 	var slots: Array = []
-	for slot_id in _items:
-		var inventory_item: InventoryItem = _items[slot_id]
-		if inventory_item.is_empty():
-			continue
-		slots.append({
-			"id": slot_id,
-			"item_id": str(inventory_item.item.id),
-			"count": inventory_item.count,
-		})
+	for slot in _items:
+		if not slot.is_empty():
+			slots.append({"id": slot.id, "item_id": slot.item.id, "count": slot.count})
 	return slots
 
 
 func load_from_save_data(slots: Array) -> void:
 	_init_slots()
+	var ids: Array[int] = []
+	for slot in _items:
+		ids.append(slot.id)
+		_set_slot(slot, null, 0)
 	for entry in slots:
 		if not entry is Dictionary:
 			continue
-		var slot_id := int(entry.get("id", -1))
-		var item_id: String = str(entry.get("item_id", ""))
+		var slot := get_item(int(entry.get("id", -1)))
 		var count := int(entry.get("count", 1))
-		if slot_id < 0 or slot_id >= max_slots or item_id.is_empty():
+		if slot == null or count <= 0:
 			continue
-		var entity := ItemFactory.create(item_id)
-		if entity == null:
-			continue
-		_set_slot(slot_id, entity, count)
-	_rebuild_id_map()
-	contents_changed.emit()
-	for slot_id in _items:
-		_notify_slot(slot_id)
+		var item := ItemFactory.get_definition(str(entry.get("item_id", "")))
+		if item != null:
+			# Preserve stacks from older saves even if the configured limit changed.
+			_set_slot(slot, item, count)
+	_notify(ids)

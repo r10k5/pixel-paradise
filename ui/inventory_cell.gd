@@ -62,12 +62,12 @@ func refresh() -> void:
 
 
 func _get_slot_item() -> InventoryItem:
-	if bound_inventory != null and slot_id >= 0:
+	if is_instance_valid(bound_inventory) and slot_id >= 0:
 		return bound_inventory.get_item(slot_id)
-	return inventory_item
+	return inventory_item if bound_inventory == null else null
 
 
-func _get_item_texture(item: BaseEntity) -> Texture2D:
+func _get_item_texture(item: ItemFactory.Definition) -> Texture2D:
 	if item == null:
 		return null
 	if item.texture != null:
@@ -98,7 +98,7 @@ func set_selected(selected: bool) -> void:
 
 func _get_drag_data(_at_position: Vector2) -> Variant:
 	var slot_item := _get_slot_item()
-	if slot_item == null or slot_item.is_empty() or bound_inventory == null:
+	if slot_item == null or slot_item.is_empty() or not is_instance_valid(bound_inventory):
 		return null
 	var drag_tex := _get_item_texture(slot_item.item)
 	if drag_tex == null:
@@ -112,7 +112,9 @@ func _get_drag_data(_at_position: Vector2) -> Variant:
 
 	var payload := {
 		"inventory": bound_inventory,
+		"source_cell": self,
 		"slot_id": slot_id,
+		"revision": slot_item.revision,
 		"from_player": bound_inventory != null and bound_inventory.get_parent() is Player,
 	}
 	DragDropManager.notify_drag_started(payload)
@@ -122,21 +124,31 @@ func _get_drag_data(_at_position: Vector2) -> Variant:
 
 
 func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
-	if bound_inventory == null or slot_id < 0 or not data is Dictionary:
+	if not is_visible_in_tree() or not is_instance_valid(bound_inventory) or not data is Dictionary:
 		return false
-	if not data.has("inventory") or not data.has("slot_id"):
+	if not bound_inventory.is_valid_slot(slot_id) or not is_drag_source_visible(data):
 		return false
-	var from_inventory: InventoryComponent = data["inventory"]
-	var from_id: int = data["slot_id"]
-	if from_inventory == bound_inventory and from_id == slot_id:
+	var source: Variant = data.get("inventory")
+	var from_id: Variant = data.get("slot_id")
+	if not source is InventoryComponent or not is_instance_valid(source) or not from_id is int:
 		return false
-	return true
+	if source == bound_inventory and from_id == slot_id:
+		return false
+	var slot: InventoryItem = source.get_item(from_id)
+	return slot != null and not slot.is_empty() and slot.revision == data.get("revision")
 
 
-func _drop_data(_at_position: Vector2, data: Variant) -> void:
+func _drop_data(at_position: Vector2, data: Variant) -> void:
+	if not _can_drop_data(at_position, data):
+		return
 	var from_inventory: InventoryComponent = data["inventory"]
 	var from_id: int = data["slot_id"]
 	InventoryComponent.transfer_between(from_inventory, from_id, bound_inventory, slot_id)
+
+
+static func is_drag_source_visible(data: Dictionary) -> bool:
+	var cell: Variant = data.get("source_cell")
+	return cell is InventoryCell and is_instance_valid(cell) and cell.is_visible_in_tree()
 
 
 func _should_show_tooltip() -> bool:

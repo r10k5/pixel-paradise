@@ -17,6 +17,8 @@ static func save(stats: SurvivalStats, player_id: String) -> bool:
 		"hp": stats.hp,
 		"hunger": stats.hunger,
 		"stamina": stats.stamina,
+		"dying": stats.current_state == SurvivalStats.SurvivalState.DYING,
+		"dying_remaining": stats.get_dying_time_remaining(),
 	}
 	var file := FileAccess.open(save_path(player_id), FileAccess.WRITE)
 	if file == null:
@@ -37,8 +39,5 @@ static func load(stats: SurvivalStats, player_id: String) -> bool:
 	var parsed: Variant = JSON.parse_string(file.get_as_text())
 	if not parsed is Dictionary:
 		return false
-	stats.hp = float(parsed.get("hp", stats.max_hp))
-	stats.hunger = float(parsed.get("hunger", stats.max_hunger))
-	stats.stamina = float(parsed.get("stamina", stats.max_stamina))
-	stats.sync_display()
+	stats.restore_snapshot(parsed)
 	return true

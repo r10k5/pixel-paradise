@@ -18,6 +18,8 @@ func setup(chest_ui: Control, chest_panel: InventoryPanel, player_panel: Invento
 	_chest_ui = chest_ui
 	_chest_panel = chest_panel
 	_player_panel = player_panel
+	_chest_panel.selection_changed.connect(_player_panel.clear_selection)
+	_player_panel.selection_changed.connect(_chest_panel.clear_selection)
 	if take_all_btn:
 		take_all_btn.pressed.connect(_on_take_all)
 	if give_all_btn:
@@ -64,7 +66,7 @@ func _apply_bulk(from_inv: InventoryComponent, to_inv: InventoryComponent, mode:
 	_chest_panel.refresh_all()
 	_player_panel.refresh_all()
 	transfer_result.emit(result)
-	if not result.message.is_empty() and _chest_ui != null and _chest_ui.has_method("show_warning"):
+	if _chest_ui != null and _chest_ui.has_method("show_warning"):
 		_chest_ui.show_warning(result.message)
 
 

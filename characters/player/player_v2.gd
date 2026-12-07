@@ -24,6 +24,7 @@ signal hotbar_slot_changed(slot: int)
 @onready var survival: SurvivalStats = $SurvivalStats
 var selected_hotbar_slot: int = 0
 var is_dead: bool = false
+var container_open: bool = false
 var _steps_player: AudioStreamPlayer
 var _was_moving: bool = false
 var _is_jumping: bool = false
@@ -112,6 +113,8 @@ func scroll_hotbar(direction: int) -> void:
 	select_hotbar_slot(next)
 
 func get_tool_attack_state(state_name: String) -> String:
+	if container_open:
+		return ""
 	var prefix := ""
 	match get_selected_hand_tool():
 		HandToolKind.AXE:
@@ -178,8 +181,20 @@ func die() -> void:
 		survival.save()
 	death.emit()
 
+func set_container_open(opened: bool) -> void:
+	container_open = opened
+	if not opened:
+		return
+	var fsm := get_node_or_null("FSM") as StateMachine
+	if fsm == null:
+		return
+	var attack := fsm.current_state as BaseHandTool
+	if attack != null:
+		fsm.force_change_state(attack.return_idle_state)
+
+
 func use() -> void:
-	if is_dead or is_downed():
+	if container_open or is_dead or is_downed():
 		return
 	if Input.is_action_just_pressed("use"):
 		ConsumableEffects.try_use_selected(self)
@@ -225,11 +240,11 @@ func _physics_process(delta: float) -> void:
 			survival.is_working = false
 		if survival.is_sprinting:
 			survival.spend_stamina_flat(survival.sprint_stamina_drain_per_sec * delta)
-		if inventory.get_total_weight() > survival.heavy_weight_threshold:
-			survival.spend_stamina_flat(survival.heavy_stamina_drain_per_sec * delta)
 	_apply_movement_stop_guard()
 	use()
 	move_and_slide()
+	if survival != null and survival.is_moving_with_heavy_load():
+		survival.spend_stamina_flat(survival.heavy_stamina_drain_per_sec * delta)
 	_process_steps(delta)
 
 func _setup_steps_player() -> void:

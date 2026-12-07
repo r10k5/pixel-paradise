@@ -48,6 +48,7 @@ static func hp_critical() -> Dictionary:
 		"text": "☠ ОПАСНОСТЬ! Здоровье критическое",
 		"duration": 3.0,
 		"color": COLOR_HP,
+		"critical": true,
 	}
 
 
@@ -56,6 +57,7 @@ static func player_died() -> Dictionary:
 		"text": "💀 Вы погибли...",
 		"duration": 5.0,
 		"color": COLOR_DEATH,
+		"critical": true,
 	}
 
 
@@ -64,14 +66,16 @@ static func dying_entered() -> Dictionary:
 		"text": "☠ КРИТИЧЕСКОЕ СОСТОЯНИЕ!",
 		"duration": 3.0,
 		"color": COLOR_DYING,
+		"critical": true,
 	}
 
 
-static func dying_timer_hint() -> Dictionary:
+static func dying_timer_hint(seconds: int) -> Dictionary:
 	return {
-		"text": "⏱ 60 секунд до смерти...",
+		"text": "⏱ До смерти: %d сек." % seconds,
 		"duration": 4.0,
 		"color": COLOR_DYING_TIMER,
+		"critical": true,
 	}
 
 
@@ -92,6 +96,6 @@ static func player_respawned() -> Dictionary:
 
 
 static func show(toast: ToastManager, data: Dictionary) -> void:
-	if toast == null:
+	if not is_instance_valid(toast):
 		return
-	toast.show_toast(data["text"], data["duration"], data["color"])
+	toast.show_toast(data["text"], data["duration"], data["color"], data.get("critical", false))
