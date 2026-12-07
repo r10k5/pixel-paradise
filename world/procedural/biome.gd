@@ -91,7 +91,7 @@ static func create_default_biomes() -> Array[Biome]:
 		"tree",
 		"elf_tear",
 	]
-	biomes.append(swamp)
+	biomes.push_front(swamp)
 
 	var grassland := Biome.new(BiomeType.GRASSLAND, "Grassland")
 	grassland.min_height = -0.22

@@ -195,6 +195,8 @@ func _spawn_flora_deferred(chunk: Vector2i) -> void:
 func _spawn_biome_decorations(chunk: Vector2i) -> void:
 	for entry in world_generator.get_placed_decorations(chunk):
 		var tile: Vector2i = entry.tile
+		if world_generator.is_reserved_for_player(tile):
+			continue
 		var data: Dictionary = entry.data
 		var entity_id: String = data.get("entity_id", "")
 		if entity_id.is_empty():
@@ -330,6 +332,8 @@ func _spawn_placements(chunk: Vector2i, placements: Dictionary) -> void:
 		if scene == null:
 			continue
 		for tile in placements[entity_id]:
+			if world_generator.is_reserved_for_player(tile):
+				continue
 			if _is_near_water(tile):
 				continue
 			if _is_destroyed(entity_id, tile):
@@ -501,8 +505,12 @@ func _spawn_nearby_chests() -> void:
 	var cell: Vector2i = multiverse_manager.get_current_grid_pos() if multiverse_manager != null else Vector2i.ZERO
 	var offsets := [Vector2(80, 0), Vector2(-80, 32)]
 	for i in range(offsets.size()):
+		var chest_position: Vector2 = player.global_position + offsets[i]
+		var chest_tile := world_generator.world_to_tile(chest_position)
+		if world_generator.is_reserved_for_player(chest_tile) or _is_near_water(chest_tile):
+			continue
 		var chest := CHEST_SCENE.instantiate() as Chest
-		chest.position = chests_container.to_local(player.global_position + offsets[i])
+		chest.position = chests_container.to_local(chest_position)
 		chest.chest_uid = "debug_chest_%d_%d_%d_%d" % [world_seed, cell.x, cell.y, i]
 		chest.loot_table_id = "forest_normal"
 		chest.loot_seed = world_seed + i
