@@ -2,13 +2,8 @@
 
 [ext_resource type="Script" path="res://world/main_menu.gd" id="1_menu"]
 
-[node name="MainMenu" type="Control"]
-layout_mode = 3
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
+[node name="MainMenu" type="CanvasLayer"]
+layer = 100
 script = ExtResource("1_menu")
 
 [node name="ColorRect" type="ColorRect" parent="."]
@@ -48,14 +43,33 @@ text = "Pixel Paradise"
 horizontal_alignment = 1
 
 [node name="SeedInput" type="LineEdit" parent="CenterContainer/PanelContainer/MarginContainer/VBoxContainer"]
+unique_name_in_owner = true
 layout_mode = 2
 placeholder_text = "Введите seed (пусто = случайный)"
 
 [node name="StartButton" type="Button" parent="CenterContainer/PanelContainer/MarginContainer/VBoxContainer"]
+unique_name_in_owner = true
 layout_mode = 2
 text = "Создать мир"
 
-[node name="HintLabel" type="Label" parent="CenterContainer/PanelContainer/MarginContainer/VBoxContainer"]
+[node name="MapPreview" type="TextureRect" parent="CenterContainer/PanelContainer/MarginContainer/VBoxContainer"]
+unique_name_in_owner = true
+visible = false
+texture_filter = 1
+custom_minimum_size = Vector2(440, 440)
 layout_mode = 2
-text = "Сначала мир генерируется, потом вход."
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="GenerationProgress" type="ProgressBar" parent="CenterContainer/PanelContainer/MarginContainer/VBoxContainer"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(0, 6)
+layout_mode = 2
+show_percentage = false
+
+[node name="HintLabel" type="Label" parent="CenterContainer/PanelContainer/MarginContainer/VBoxContainer"]
+unique_name_in_owner = true
+layout_mode = 2
 horizontal_alignment = 1

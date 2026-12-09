@@ -3,6 +3,7 @@ class_name WorldGenerator
 
 signal world_generated(world_map: WorldMap)
 signal chunk_generated(chunk: Vector2i)
+signal generation_progress(map_image: Image, completed: int, total: int)
 
 const WORLD_CHUNK_SCENE := preload("res://world/world_chunk.tscn")
 const CHUNK_ENTITY_HOLDER_SCENE := preload("res://world/chunk_entity_holder.tscn")
@@ -11,6 +12,15 @@ const TILE_SIZE := 16
 const MAP_SCALE := 1.5
 const GRASS_SOURCE_ID := 0
 const SAND_SOURCE_ID := 1
+const PREVIEW_FRAME_BUDGET_USEC := 12_000
+const PREVIEW_BIOME_COLORS := {
+	Biome.BiomeType.GRASSLAND: Color("#9dab64"),
+	Biome.BiomeType.FOREST: Color("#536b42"),
+	Biome.BiomeType.DESERT: Color("#dab886"),
+	Biome.BiomeType.SNOW: Color("#d7e4dc"),
+	Biome.BiomeType.SWAMP: Color("#737f52"),
+}
+const PREVIEW_WATER_COLOR := Color("#477f9d")
 
 @export var generation_settings: WorldGenerationSettings
 @export var active_chunk_radius: int = 4
@@ -97,10 +107,10 @@ func generate_for_cell(grid_pos: Vector2i, universe_seed: int) -> void:
 	_placed_decorations.clear()
 	_clear_chunk_nodes()
 	_setup_world_bounds()
+	if pre_generate_before_start:
+		await _pregenerate_world()
 	world_generated.emit(world_map)
 	call_deferred("_apply_camera_limits")
-	if pre_generate_before_start:
-		_pregenerate_world()
 
 
 func generate_world() -> void:
@@ -122,10 +132,11 @@ func generate_world() -> void:
 	_placed_decorations.clear()
 	_clear_chunk_nodes()
 	_setup_world_bounds()
+	if pre_generate_before_start:
+		await _pregenerate_world()
 	world_generated.emit(world_map)
 	call_deferred("_apply_camera_limits")
 	if pre_generate_before_start:
-		_pregenerate_world()
 		_emit_chunks_around_player_for_entities()
 	if not pre_generate_before_start:
 		_ensure_chunks_around_player()
@@ -362,12 +373,28 @@ func _pregenerate_world() -> void:
 	pending.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
 		return _chunk_dist_sq(a, center) < _chunk_dist_sq(b, center)
 	)
+	var preview: Image
+	if generation_progress.has_connections():
+		var size := get_world_tile_bounds().size
+		preview = Image.create_empty(size.x, size.y, false, Image.FORMAT_RGB8)
+		preview.fill(Color("#222933"))
+		generation_progress.emit(preview, 0, pending.size())
+		await get_tree().process_frame
+	var batch_start := Time.get_ticks_usec()
+	var completed := 0
 	for chunk in pending:
 		var chunk_ck := ChunkEntities.world_chunk_key(chunk)
-		if _generated_chunks.has(chunk_ck):
-			continue
-		_generate_chunk(chunk)
-		_generated_chunks[chunk_ck] = true
+		if not _generated_chunks.has(chunk_ck):
+			_generate_chunk(chunk, preview)
+			_generated_chunks[chunk_ck] = true
+		completed += 1
+		if preview != null and (
+			completed == pending.size()
+			or Time.get_ticks_usec() - batch_start >= PREVIEW_FRAME_BUDGET_USEC
+		):
+			generation_progress.emit(preview, completed, pending.size())
+			await get_tree().process_frame
+			batch_start = Time.get_ticks_usec()
 	# В прегене не спавним сущности для всего мира сразу — это и даёт просадки FPS.
 
 func _emit_chunks_around_player_for_entities() -> void:
@@ -427,17 +454,28 @@ func _get_or_create_entity_holder(chunk: Vector2i) -> ChunkEntityHolder:
 	return holder
 
 
-func _generate_chunk(chunk: Vector2i) -> void:
+func _generate_chunk(chunk: Vector2i, preview: Image = null) -> void:
 	var world_chunk := _get_or_create_world_chunk(chunk)
 	var start_x := chunk.x * chunk_size
 	var start_y := chunk.y * chunk_size
+	var preview_origin := (chunk - _world_min_chunk) * chunk_size
 	for y in range(start_y, start_y + chunk_size):
 		var water_start := -1
 		for x in range(start_x, start_x + chunk_size):
 			var world_tile := Vector2i(x, y)
 			var local := world_chunk.world_tile_to_local(world_tile)
-			_paint_ground_tile(world_chunk.biome_terrain, world_tile, local)
-			if world_map.is_water(world_tile):
+			var biome := BiomeLayerConfig.biome_type_for_tile(world_map, world_tile)
+			var is_water := world_map.is_water(world_tile)
+			_paint_ground_tile(world_chunk.biome_terrain, world_tile, local, biome, is_water)
+			if preview != null:
+				var color: Color = (
+					PREVIEW_WATER_COLOR if is_water
+					else PREVIEW_BIOME_COLORS.get(biome, PREVIEW_BIOME_COLORS[Biome.BiomeType.GRASSLAND])
+				)
+				if local.x == 0 or local.y == 0:
+					color = color.darkened(0.16)
+				preview.set_pixelv(preview_origin + local, color)
+			if is_water:
 				_paint_water_tile(world_chunk.water_tilemap, world_tile, local, GRASS_SOURCE_ID)
 				if water_start == -1:
 					water_start = local.x
@@ -482,12 +520,14 @@ func _generate_decorations(chunk: Vector2i) -> void:
 	if not decorations.is_empty():
 		_placed_decorations[chunk_ck] = decorations
 
-func _paint_ground_tile(terrain_root: Node2D, world_tile: Vector2i, local_tile: Vector2i) -> void:
-	var biome_type := BiomeLayerConfig.biome_type_for_tile(world_map, world_tile)
+func _paint_ground_tile(
+	terrain_root: Node2D, world_tile: Vector2i, local_tile: Vector2i,
+	biome_type: Biome.BiomeType, is_water: bool
+) -> void:
 	var layer := BiomeLayerConfig.get_layer(terrain_root, biome_type)
 	if layer == null:
 		return
-	if biome_type == Biome.BiomeType.DESERT and not world_map.is_water(world_tile):
+	if biome_type == Biome.BiomeType.DESERT and not is_water:
 		layer.set_cell(local_tile, SAND_SOURCE_ID, GrassTiles.BIOME_SAND, 0)
 	else:
 		layer.set_cell(local_tile, GRASS_SOURCE_ID, world_map.get_grass_atlas(world_tile), 0)
