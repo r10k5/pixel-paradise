@@ -4,7 +4,6 @@ extends RefCounted
 enum Terrain {
 	GRASS,
 	WATER,
-	PATH,
 	SAND,
 	SNOW,
 	SWAMP_GRASS,
@@ -30,9 +29,7 @@ var _advanced_params_cache: Dictionary = {}
 
 var _rng := RandomNumberGenerator.new()
 var _height_noise: FastNoiseLite
-var _plaza_noise: FastNoiseLite
-var _vertical_noise: FastNoiseLite
-var _horizontal_noise: FastNoiseLite
+var _erosion_noise: FastNoiseLite
 var _flower_noise: FastNoiseLite
 var _moisture_noise: FastNoiseLite
 var _temperature_noise: FastNoiseLite
@@ -105,15 +102,6 @@ func get_biome(tile: Vector2i) -> Biome:
 	_cache_biome(tile, biomes[0])
 	return biomes[0]
 
-func get_path_style(tile: Vector2i) -> int:
-	var v := absf(_noise_2d(_vertical_noise, tile))
-	var h := absf(_noise_2d(_horizontal_noise, tile))
-	if v < settings.path_thickness:
-		return PathAutotile.Style.VERTICAL
-	if h < settings.path_thickness:
-		return PathAutotile.Style.HORIZONTAL
-	return PathAutotile.Style.PLAZA
-
 func get_grass_atlas(tile: Vector2i) -> Vector2i:
 	if is_water(tile):
 		return _pick_grass_under_water(tile)
@@ -157,22 +145,10 @@ func continentalness_at(tile: Vector2i) -> float:
 func erosion_at(tile: Vector2i) -> float:
 	if _advanced_generator != null:
 		return clampf(_get_advanced_params(tile).get("erosion", 0.0), -1.0, 1.0)
-	# Fallback: используем дорожный шум как прокси неоднородности рельефа.
-	return clampf(_noise_2d(_plaza_noise, tile), -1.0, 1.0)
+	return clampf(_noise_2d(_erosion_noise, tile), -1.0, 1.0)
 
 func is_spawnable(tile: Vector2i) -> bool:
 	return is_grass(tile)
-
-func is_path(tile: Vector2i) -> bool:
-	if is_lake(tile) or is_river(tile) or _is_puddle_candidate(tile):
-		return false
-	return _path_noise_at(tile)
-
-func _path_noise_at(tile: Vector2i) -> bool:
-	var n := absf(_noise_2d(_plaza_noise, tile))
-	var v := absf(_noise_2d(_vertical_noise, tile))
-	var h := absf(_noise_2d(_horizontal_noise, tile))
-	return n < settings.path_density or v < settings.path_thickness or h < settings.path_thickness
 
 func is_water(tile: Vector2i) -> bool:
 	return is_lake(tile) or is_river(tile)
@@ -200,7 +176,7 @@ func _is_puddle_candidate(tile: Vector2i) -> bool:
 	return roll < settings.puddle_spawn_chance
 
 func is_grass(tile: Vector2i) -> bool:
-	return not is_water(tile) and not is_path(tile)
+	return not is_water(tile)
 
 func tile_to_world(tile: Vector2i, tile_size: int, map_scale: float) -> Vector2:
 	return Vector2(tile) * float(tile_size) * map_scale + Vector2(tile_size, tile_size) * 0.5 * map_scale
@@ -238,20 +214,10 @@ func _setup_noises(seed_value: int) -> void:
 	_height_noise.fractal_lacunarity = 2.0
 	_height_noise.fractal_gain = 0.5
 
-	_plaza_noise = FastNoiseLite.new()
-	_plaza_noise.seed = seed_value + 29
-	_plaza_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_plaza_noise.frequency = 0.018
-
-	_vertical_noise = FastNoiseLite.new()
-	_vertical_noise.seed = seed_value + 97
-	_vertical_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_vertical_noise.frequency = 0.055
-
-	_horizontal_noise = FastNoiseLite.new()
-	_horizontal_noise.seed = seed_value + 131
-	_horizontal_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_horizontal_noise.frequency = 0.055
+	_erosion_noise = FastNoiseLite.new()
+	_erosion_noise.seed = seed_value + 29
+	_erosion_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_erosion_noise.frequency = 0.018
 
 	_flower_noise = FastNoiseLite.new()
 	_flower_noise.seed = seed_value + 211

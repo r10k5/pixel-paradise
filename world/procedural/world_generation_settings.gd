@@ -34,10 +34,6 @@ extends Resource
 @export var moisture_frequency: float = 0.003
 @export var temperature_frequency: float = 0.0025
 
-@export_group("Дороги")
-@export var path_density: float = 0.065
-@export var path_thickness: float = 0.028
-
 @export_group("Декорации")
 @export var enable_decorations: bool = true
 @export var global_decoration_multiplier: float = 1.0

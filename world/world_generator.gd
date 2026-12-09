@@ -9,8 +9,8 @@ const CHUNK_ENTITY_HOLDER_SCENE := preload("res://world/chunk_entity_holder.tscn
 
 const TILE_SIZE := 16
 const MAP_SCALE := 1.5
-const SCATTER_NEAR_PATH_CHANCE := 0.08
 const GRASS_SOURCE_ID := 0
+const SAND_SOURCE_ID := 1
 
 @export var generation_settings: WorldGenerationSettings
 @export var active_chunk_radius: int = 4
@@ -483,42 +483,14 @@ func _generate_decorations(chunk: Vector2i) -> void:
 		_placed_decorations[chunk_ck] = decorations
 
 func _paint_ground_tile(terrain_root: Node2D, world_tile: Vector2i, local_tile: Vector2i) -> void:
-	var layer := BiomeLayerConfig.get_layer_for_tile(terrain_root, world_map, world_tile)
+	var biome_type := BiomeLayerConfig.biome_type_for_tile(world_map, world_tile)
+	var layer := BiomeLayerConfig.get_layer(terrain_root, biome_type)
 	if layer == null:
 		return
-	var atlas: Vector2i = world_map.get_grass_atlas(world_tile)
-	layer.set_cell(local_tile, GRASS_SOURCE_ID, atlas, 0)
-	if world_map.is_path(world_tile):
-		var style: int = world_map.get_path_style(world_tile)
-		var path_atlas: Vector2i = PathAutotile.resolve(world_tile, world_map, style)
-		# Дороги остаются в основном tileset (grass source), на слое биома.
-		layer.set_cell(local_tile, GRASS_SOURCE_ID, path_atlas, 0)
-	elif _should_scatter_stone(world_tile):
-		var global_tile := world_map.to_global_tile(world_tile)
-		var stone_roll: int = absi(
-			global_tile.x * 95123841 ^ global_tile.y * 72545931 ^ _world_seed
-		) % 1000
-		var stone_atlas: Vector2i = PathAutotile.SCATTER_STONE[
-			stone_roll % PathAutotile.SCATTER_STONE.size()
-		]
-		layer.set_cell(local_tile, GRASS_SOURCE_ID, stone_atlas, 0)
-
-func _should_scatter_stone(tile: Vector2i) -> bool:
-	if not world_map.is_grass(tile):
-		return false
-	if not _is_near_path(tile):
-		return false
-	var global_tile := world_map.to_global_tile(tile)
-	var stone_roll: int = absi(
-		global_tile.x * 95123841 ^ global_tile.y * 72545931 ^ _world_seed
-	) % 1000
-	return stone_roll < int(SCATTER_NEAR_PATH_CHANCE * 1000.0)
-
-func _is_near_path(tile: Vector2i) -> bool:
-	for offset in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-		if world_map.is_path(tile + offset):
-			return true
-	return false
+	if biome_type == Biome.BiomeType.DESERT and not world_map.is_water(world_tile):
+		layer.set_cell(local_tile, SAND_SOURCE_ID, GrassTiles.BIOME_SAND, 0)
+	else:
+		layer.set_cell(local_tile, GRASS_SOURCE_ID, world_map.get_grass_atlas(world_tile), 0)
 
 func _paint_water_tile(tilemap: TileMap, world_tile: Vector2i, local_tile: Vector2i, source_id: int) -> void:
 	var tile_type = WaterTiles.get_tile_from_world_map(world_map, world_tile)
