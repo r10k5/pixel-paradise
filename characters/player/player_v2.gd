@@ -28,6 +28,7 @@ var container_open: bool = false
 var _steps_player: AudioStreamPlayer
 var _was_moving: bool = false
 var _is_jumping: bool = false
+var _attack_request_frame: int = -2
 
 func _ready() -> void:
 	super._ready()
@@ -112,6 +113,17 @@ func scroll_hotbar(direction: int) -> void:
 		next += HOTBAR_SLOT_COUNT
 	select_hotbar_slot(next)
 
+func _unhandled_input(event: InputEvent) -> void:
+	if not container_open and not is_dead and not is_downed() and event.is_action_pressed("attack"):
+		_attack_request_frame = Engine.get_process_frames()
+
+
+func consume_attack_request() -> bool:
+	var requested := _attack_request_frame >= Engine.get_process_frames() - 1
+	_attack_request_frame = -2
+	return requested and not container_open
+
+
 func get_tool_attack_state(state_name: String) -> String:
 	if container_open:
 		return ""
@@ -183,6 +195,7 @@ func die() -> void:
 
 func set_container_open(opened: bool) -> void:
 	container_open = opened
+	_attack_request_frame = -2
 	if not opened:
 		return
 	var fsm := get_node_or_null("FSM") as StateMachine

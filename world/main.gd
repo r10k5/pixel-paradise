@@ -1,7 +1,22 @@
 extends Node2D
 
 const TREE = preload("res://statics/tree/tree.tscn")
-const KUST = preload("res://statics/tree/kust.tscn")
+const VEGETATION_VARIANTS := {
+	ChunkEntities.TREE_ID: [
+		preload("res://statics/tree/variants/oak.tres"),
+		preload("res://statics/tree/variants/tall_tree.tres"),
+		preload("res://statics/tree/variants/weeping_willow.tres"),
+		preload("res://statics/tree/variants/fir.tres"),
+		preload("res://statics/tree/variants/sparse_tree.tres"),
+	],
+	ChunkEntities.KUST_ID: [
+		preload("res://statics/tree/variants/round_bush.tres"),
+		preload("res://statics/tree/variants/low_bush.tres"),
+		preload("res://statics/tree/variants/grass_bush.tres"),
+		preload("res://statics/tree/variants/berry_bush.tres"),
+		preload("res://statics/tree/variants/leafy_bush.tres"),
+	],
+}
 const STONE = preload("res://statics/stone/stone.tscn")
 const MUSHROOM = preload("res://statics/pick-up-items/mushroom.tscn")
 const FOREST_BERRY = preload("res://statics/pick-up-items/forest_berry.tscn")
@@ -195,6 +210,8 @@ func _spawn_flora_deferred(chunk: Vector2i) -> void:
 func _spawn_biome_decorations(chunk: Vector2i) -> void:
 	for entry in world_generator.get_placed_decorations(chunk):
 		var tile: Vector2i = entry.tile
+		if world_generator.is_reserved_for_player(tile):
+			continue
 		var data: Dictionary = entry.data
 		var entity_id: String = data.get("entity_id", "")
 		if entity_id.is_empty():
@@ -330,6 +347,8 @@ func _spawn_placements(chunk: Vector2i, placements: Dictionary) -> void:
 		if scene == null:
 			continue
 		for tile in placements[entity_id]:
+			if world_generator.is_reserved_for_player(tile):
+				continue
 			if _is_near_water(tile):
 				continue
 			if _is_destroyed(entity_id, tile):
@@ -346,10 +365,8 @@ func _is_near_water(tile: Vector2i) -> bool:
 
 func _scene_for_entity(entity_id: String) -> PackedScene:
 	match entity_id:
-		ChunkEntities.TREE_ID:
+		ChunkEntities.TREE_ID, ChunkEntities.KUST_ID:
 			return TREE
-		ChunkEntities.KUST_ID:
-			return KUST
 		ChunkEntities.MUSHROOM_ID:
 			return MUSHROOM
 		ChunkEntities.STONE_ID:
@@ -371,10 +388,16 @@ func _spawn_entity(entity_id: String, scene: PackedScene, tile: Vector2i, chunk:
 	if node is BaseEntity:
 		node.death.connect(_on_entity_death.bind(entity_id, tile))
 
-	if entity_id == ChunkEntities.TREE_ID:
-		var tree := node as BaseEntity
-		tree.drop_item.connect(func(item):
-			item.global_position = tree.global_position
+	if node is Vegetation:
+		var vegetation := node as Vegetation
+		if VEGETATION_VARIANTS.has(entity_id):
+			var variants: Array = VEGETATION_VARIANTS[entity_id]
+			var global_tile := world_map.to_global_tile(tile)
+			var index := posmod(hash([world_generator.get_map_seed(), global_tile]), variants.size())
+			vegetation.variant = variants[index]
+		vegetation.entity_id = entity_id
+		vegetation.drop_item.connect(func(item):
+			item.global_position = vegetation.global_position
 			if item is BaseEntity:
 				_register_world_pickup(item as BaseEntity)
 				droped_items.add_child(item)
@@ -501,8 +524,12 @@ func _spawn_nearby_chests() -> void:
 	var cell: Vector2i = multiverse_manager.get_current_grid_pos() if multiverse_manager != null else Vector2i.ZERO
 	var offsets := [Vector2(80, 0), Vector2(-80, 32)]
 	for i in range(offsets.size()):
+		var chest_position: Vector2 = player.global_position + offsets[i]
+		var chest_tile := world_generator.world_to_tile(chest_position)
+		if world_generator.is_reserved_for_player(chest_tile) or _is_near_water(chest_tile):
+			continue
 		var chest := CHEST_SCENE.instantiate() as Chest
-		chest.position = chests_container.to_local(player.global_position + offsets[i])
+		chest.position = chests_container.to_local(chest_position)
 		chest.chest_uid = "debug_chest_%d_%d_%d_%d" % [world_seed, cell.x, cell.y, i]
 		chest.loot_table_id = "forest_normal"
 		chest.loot_seed = world_seed + i

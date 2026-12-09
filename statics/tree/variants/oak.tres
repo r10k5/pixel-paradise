@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="VegetationVariant" load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://statics/tree/vegetation_variant.gd" id="1_variant"]
+[ext_resource type="AtlasTexture" path="res://statics/tree/variants/atlases/oak.tres" id="2_texture"]
+[ext_resource type="PackedScene" path="res://statics/drop/log.tscn" id="3_log"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_ground"]
+size = Vector2(22, 10)
+
+[resource]
+script = ExtResource("1_variant")
+texture = ExtResource("2_texture")
+health = 10
+sprite_scale = 0.3
+sprite_offset = Vector2(31.5, -216)
+ground_collision = SubResource("RectangleShape2D_ground")
+collision_offset = Vector2(0, -4)
+drop_scenes = Array[PackedScene]([ExtResource("3_log")])

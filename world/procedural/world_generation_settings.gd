@@ -29,13 +29,10 @@ extends Resource
 @export_group("Биомы")
 @export var enable_biomes: bool = true
 @export var biome_precompute_radius: int = 20
+@export_range(0.01, 1.0) var biome_height_scale: float = 0.15
 ## Чем меньше — тем крупнее пятна биомов (шум влажности/температуры).
-@export var moisture_frequency: float = 0.004
-@export var temperature_frequency: float = 0.0035
-
-@export_group("Дороги")
-@export var path_density: float = 0.065
-@export var path_thickness: float = 0.028
+@export var moisture_frequency: float = 0.003
+@export var temperature_frequency: float = 0.0025
 
 @export_group("Декорации")
 @export var enable_decorations: bool = true

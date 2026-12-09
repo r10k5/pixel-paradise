@@ -28,7 +28,7 @@ func open(chest: Chest, player: Player) -> void:
 	_player.set_container_open(true)
 	var player_inventory := player.inventory
 	chest.can_interact = false
-	chest_panel.bind(chest.storage)
+	chest_panel.bind(chest.storage, player)
 	player_panel.bind(player_inventory)
 	if container_manager.has_method("bind_inventories"):
 		container_manager.bind_inventories(chest.storage, player_inventory)

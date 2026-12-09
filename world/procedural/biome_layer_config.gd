@@ -1,7 +1,7 @@
 class_name BiomeLayerConfig
 extends RefCounted
 
-## Слои биомов: один TileSet (TX Tileset Grass.png) на каждый TileMapLayer, цвет через Modulate.
+## Слои биомов используют общий TileSet с травой и песком.
 
 const LAYER_GRASSLAND := "GrasslandLayer"
 const LAYER_FOREST := "ForestLayer"
@@ -19,7 +19,7 @@ const ALL_LAYER_NAMES: Array[String] = [
 
 const MODULATE_GRASSLAND := Color(1, 1, 1, 1)
 const MODULATE_FOREST := Color("#8fbc8f")
-const MODULATE_DESERT := Color("e7bf6ae1")
+const MODULATE_DESERT := Color.WHITE
 const MODULATE_SNOW := Color("997cfee6")
 const MODULATE_SWAMP := Color("#6b8e6b")
 

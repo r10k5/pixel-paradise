@@ -123,14 +123,22 @@ func _add_definition(item: ItemFactory.Definition, count: int) -> bool:
 func consume_one_by_item_id(item_id: String) -> bool:
 	for slot in _items:
 		if not slot.is_empty() and slot.item.id == item_id:
-			var snapshots := {}
-			_remember(snapshots, slot)
-			_set_slot(slot, slot.item, slot.count - 1)
-			if not _persist_player_change(snapshots):
-				return false
-			_notify([slot.id])
-			return true
+			return consume_one_at(slot.id)
 	return false
+
+
+func consume_one_at(slot_id: int) -> bool:
+	var slot := get_item(slot_id)
+	if slot == null or slot.is_empty():
+		return false
+	var snapshots := {}
+	_remember(snapshots, slot)
+	_set_slot(slot, slot.item, slot.count - 1)
+	if not InventoryPersistence.commit_transfer(self, self):
+		_restore(snapshots)
+		return false
+	_notify([slot_id])
+	return true
 
 
 func remove_item(id: int) -> bool:

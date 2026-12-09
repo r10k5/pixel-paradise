@@ -35,8 +35,6 @@ static func _is_spawn_surface(world_map: WorldMap, tile: Vector2i) -> bool:
 	# Жестко запрещаем спавн на воде, даже если где-то логика "grass" расходится.
 	if world_map.is_water(tile):
 		return false
-	if world_map.is_path(tile):
-		return false
 
 	# Запрещаем спавн рядом с водой (радиусом).
 	var r := MIN_DISTANCE_FROM_WATER_TILES

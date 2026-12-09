@@ -25,7 +25,7 @@ func update(_delta: float) -> void:
 			return
 		transition.emit(self, Player.jump_state_for(name))
 		return
-	if Input.is_action_just_pressed("attack"):
+	if player.consume_attack_request():
 		if player.survival != null and not player.survival.can_attack():
 			return
 		var tool_state := player.get_tool_attack_state(name)

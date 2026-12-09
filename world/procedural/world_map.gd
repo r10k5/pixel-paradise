@@ -4,7 +4,6 @@ extends RefCounted
 enum Terrain {
 	GRASS,
 	WATER,
-	PATH,
 	SAND,
 	SNOW,
 	SWAMP_GRASS,
@@ -30,9 +29,7 @@ var _advanced_params_cache: Dictionary = {}
 
 var _rng := RandomNumberGenerator.new()
 var _height_noise: FastNoiseLite
-var _plaza_noise: FastNoiseLite
-var _vertical_noise: FastNoiseLite
-var _horizontal_noise: FastNoiseLite
+var _erosion_noise: FastNoiseLite
 var _flower_noise: FastNoiseLite
 var _moisture_noise: FastNoiseLite
 var _temperature_noise: FastNoiseLite
@@ -86,11 +83,13 @@ func get_biome(tile: Vector2i) -> Biome:
 		_cache_biome(tile, _lake_biome)
 		return _lake_biome
 
-	var height := height_at(tile)
+	# Land regions use a broader relief than the water mask.
+	var global_tile := Vector2(to_global_tile(tile)) * settings.biome_height_scale
+	var height := _height_noise.get_noise_2dv(global_tile)
 	var moisture := moisture_at(tile)
 	var temperature := temperature_at(tile)
 	if settings.use_advanced_generator:
-		var advanced_biome := _select_biome_advanced(tile, height, moisture, temperature)
+		var advanced_biome := _select_biome_advanced(tile, height_at(tile), moisture, temperature)
 		if advanced_biome != null:
 			_cache_biome(tile, advanced_biome)
 			return advanced_biome
@@ -102,15 +101,6 @@ func get_biome(tile: Vector2i) -> Biome:
 
 	_cache_biome(tile, biomes[0])
 	return biomes[0]
-
-func get_path_style(tile: Vector2i) -> int:
-	var v := absf(_noise_2d(_vertical_noise, tile))
-	var h := absf(_noise_2d(_horizontal_noise, tile))
-	if v < settings.path_thickness:
-		return PathAutotile.Style.VERTICAL
-	if h < settings.path_thickness:
-		return PathAutotile.Style.HORIZONTAL
-	return PathAutotile.Style.PLAZA
 
 func get_grass_atlas(tile: Vector2i) -> Vector2i:
 	if is_water(tile):
@@ -155,28 +145,16 @@ func continentalness_at(tile: Vector2i) -> float:
 func erosion_at(tile: Vector2i) -> float:
 	if _advanced_generator != null:
 		return clampf(_get_advanced_params(tile).get("erosion", 0.0), -1.0, 1.0)
-	# Fallback: используем дорожный шум как прокси неоднородности рельефа.
-	return clampf(_noise_2d(_plaza_noise, tile), -1.0, 1.0)
+	return clampf(_noise_2d(_erosion_noise, tile), -1.0, 1.0)
 
 func is_spawnable(tile: Vector2i) -> bool:
 	return is_grass(tile)
 
-func is_path(tile: Vector2i) -> bool:
-	if is_lake(tile) or is_river(tile) or _is_puddle_candidate(tile):
-		return false
-	return _path_noise_at(tile)
-
-func _path_noise_at(tile: Vector2i) -> bool:
-	var n := absf(_noise_2d(_plaza_noise, tile))
-	var v := absf(_noise_2d(_vertical_noise, tile))
-	var h := absf(_noise_2d(_horizontal_noise, tile))
-	return n < settings.path_density or v < settings.path_thickness or h < settings.path_thickness
-
 func is_water(tile: Vector2i) -> bool:
-	return is_lake(tile)
+	return is_lake(tile) or is_river(tile)
 
 func is_river(tile: Vector2i) -> bool:
-	return false
+	return _is_river_channel(tile)
 
 func is_lake(tile: Vector2i) -> bool:
 	if not _is_base_water(tile):
@@ -198,7 +176,7 @@ func _is_puddle_candidate(tile: Vector2i) -> bool:
 	return roll < settings.puddle_spawn_chance
 
 func is_grass(tile: Vector2i) -> bool:
-	return not is_water(tile) and not is_path(tile)
+	return not is_water(tile)
 
 func tile_to_world(tile: Vector2i, tile_size: int, map_scale: float) -> Vector2:
 	return Vector2(tile) * float(tile_size) * map_scale + Vector2(tile_size, tile_size) * 0.5 * map_scale
@@ -236,20 +214,10 @@ func _setup_noises(seed_value: int) -> void:
 	_height_noise.fractal_lacunarity = 2.0
 	_height_noise.fractal_gain = 0.5
 
-	_plaza_noise = FastNoiseLite.new()
-	_plaza_noise.seed = seed_value + 29
-	_plaza_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_plaza_noise.frequency = 0.018
-
-	_vertical_noise = FastNoiseLite.new()
-	_vertical_noise.seed = seed_value + 97
-	_vertical_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_vertical_noise.frequency = 0.055
-
-	_horizontal_noise = FastNoiseLite.new()
-	_horizontal_noise.seed = seed_value + 131
-	_horizontal_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_horizontal_noise.frequency = 0.055
+	_erosion_noise = FastNoiseLite.new()
+	_erosion_noise.seed = seed_value + 29
+	_erosion_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_erosion_noise.frequency = 0.018
 
 	_flower_noise = FastNoiseLite.new()
 	_flower_noise.seed = seed_value + 211
@@ -289,15 +257,21 @@ func _setup_noises(seed_value: int) -> void:
 	_puddle_noise.frequency = settings.puddle_frequency
 
 func _find_spawn_tile_near(center: Vector2i) -> Vector2i:
-	if is_spawnable(center):
+	if is_spawnable(center) and has_dry_landing(center):
 		return center
 	for r in range(1, 128):
 		for y in range(center.y - r, center.y + r + 1):
 			for x in range(center.x - r, center.x + r + 1):
 				var tile := Vector2i(x, y)
-				if is_spawnable(tile):
+				if maxi(absi(x - center.x), absi(y - center.y)) != r:
+					continue
+				if is_spawnable(tile) and has_dry_landing(tile):
 					return tile
 	return center
+
+func has_dry_landing(tile: Vector2i) -> bool:
+	# The player's capsule extends into the tile above its position.
+	return not is_water(tile) and not is_water(tile + Vector2i.UP)
 
 func _pick_grass(tile: Vector2i) -> Vector2i:
 	var global_tile := to_global_tile(tile)
@@ -339,9 +313,8 @@ func _tile_roll01(tile: Vector2i, salt: int) -> float:
 	return float(hash % 10000) / 10000.0
 
 func _is_river_channel(tile: Vector2i) -> bool:
-	var key := "%d,%d" % [tile.x, tile.y]
-	if _river_channel_cache.has(key):
-		return _river_channel_cache[key]
+	if _river_channel_cache.has(tile):
+		return _river_channel_cache[tile]
 
 	var result := false
 	var half_width := maxi(settings.river_min_half_width, 1)
@@ -363,7 +336,7 @@ func _is_river_channel(tile: Vector2i) -> bool:
 
 	if _river_channel_cache.size() >= CACHE_MAX_SIZE:
 		_river_channel_cache.clear()
-	_river_channel_cache[key] = result
+	_river_channel_cache[tile] = result
 	return result
 
 func _is_lake_cluster(tile: Vector2i) -> bool:
@@ -392,8 +365,6 @@ func _init_water_biomes() -> void:
 	_lake_biome.decoration_chance = 0.0
 
 func _is_river_core(tile: Vector2i) -> bool:
-	if not _is_base_water(tile):
-		return false
 	var n := absf(_noise_2d(_river_noise, tile))
 	return n < settings.river_width
 

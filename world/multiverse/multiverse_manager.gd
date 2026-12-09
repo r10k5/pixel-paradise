@@ -3,14 +3,12 @@ extends Node
 signal cell_loaded(grid_pos: Vector2i, state: WorldCellState)
 
 @export var multiverse_grid_radius: int = 1
-@export var transition_margin_tiles: int = 3
 @export var fade_duration: float = 0.45
 @export var base_seed: int = 0
 
 var _current_grid_pos: Vector2i = Vector2i.ZERO
 var _cell_cache: Dictionary = {}
 var _transitioning: bool = false
-var _pending_entry_edge: Vector2i = Vector2i.ZERO
 @onready var world_generator: WorldGenerator = $"../WorldGenerator"
 @onready var main: Node2D = $".."
 @onready var player: CharacterBody2D = $"../Entities/Actors/Player"
@@ -18,10 +16,9 @@ var _pending_entry_edge: Vector2i = Vector2i.ZERO
 
 
 func _ready() -> void:
+	process_physics_priority = 2
 	if screen_fade != null:
 		screen_fade.fade_duration = fade_duration
-	if world_generator.has_method("set_multiverse_boundary_check"):
-		world_generator.set_multiverse_boundary_check(Callable(self, "_is_boundary_open"))
 	call_deferred("_start_multiverse")
 
 
@@ -29,7 +26,7 @@ func _start_multiverse() -> void:
 	if world_generator.has_method("set_auto_generate_on_ready"):
 		world_generator.auto_generate_on_ready = false
 	_ensure_universe_seed()
-	await load_cell(Vector2i.ZERO, Vector2i.ZERO, true)
+	load_cell(Vector2i.ZERO, Vector2i.ZERO, true)
 
 
 func get_current_grid_pos() -> Vector2i:
@@ -39,7 +36,8 @@ func get_current_grid_pos() -> Vector2i:
 func can_transition_to(offset: Vector2i) -> bool:
 	var target := _current_grid_pos + offset
 	return (
-		absi(target.x) <= multiverse_grid_radius
+		absi(offset.x) + absi(offset.y) == 1
+		and absi(target.x) <= multiverse_grid_radius
 		and absi(target.y) <= multiverse_grid_radius
 	)
 
@@ -67,49 +65,47 @@ func _is_player_dying() -> bool:
 
 
 func _check_edge_transition() -> void:
-	var tile := world_generator.world_to_tile(player.global_position)
 	var bounds := world_generator.get_world_tile_bounds()
-	var margin := transition_margin_tiles
-	var edge := Vector2i.ZERO
-
-	if tile.x <= bounds.position.x + margin:
-		edge.x = -1
-	elif tile.x >= bounds.end.x - 1 - margin:
-		edge.x = 1
-
-	if tile.y <= bounds.position.y + margin:
-		edge.y = -1
-	elif tile.y >= bounds.end.y - 1 - margin:
-		edge.y = 1
-
-	if edge == Vector2i.ZERO:
+	var first := world_generator.tile_to_world(bounds.position)
+	var last := world_generator.tile_to_world(bounds.end - Vector2i.ONE)
+	var pos := player.global_position
+	if pos.x <= first.x and player.velocity.x < 0.0:
+		request_transition(Vector2i.LEFT)
+	elif pos.x >= last.x and player.velocity.x > 0.0:
+		request_transition(Vector2i.RIGHT)
+	if _transitioning:
 		return
-	if not can_transition_to(edge):
-		return
-	request_transition(edge)
+	if pos.y <= first.y and player.velocity.y < 0.0:
+		request_transition(Vector2i.UP)
+	elif pos.y >= last.y and player.velocity.y > 0.0:
+		request_transition(Vector2i.DOWN)
 
 
 func request_transition(edge: Vector2i) -> void:
-	if _transitioning or edge == Vector2i.ZERO:
+	if _transitioning or _is_player_dying() or not can_transition_to(edge):
 		return
-	if _is_player_dying():
-		return
-	if not can_transition_to(edge):
+	var exit_tile := world_generator.world_to_tile(player.global_position)
+	var stride := world_generator.get_cell_stride_tiles()
+	var entry_tile := exit_tile - edge * (stride - Vector2i.ONE)
+	# Both zones sample the same world coordinates, including just across the seam.
+	var destination := entry_tile + edge * stride
+	if not world_generator.world_map.has_dry_landing(destination):
 		return
 	_transitioning = true
-	_run_transition(edge)
+	_run_transition(edge, entry_tile)
 
 
-func _run_transition(edge: Vector2i) -> void:
-	var saved_velocity := player.velocity
+func _run_transition(edge: Vector2i, entry_tile: Vector2i) -> void:
+	var previous_process_mode := player.process_mode
+	player.process_mode = Node.PROCESS_MODE_DISABLED
+	player.velocity = Vector2.ZERO
 	await screen_fade.await_fade_out()
 	save_current_cell()
 	world_generator.unload_world()
 	var target := _current_grid_pos + edge
-	_pending_entry_edge = -edge
-	await load_cell(target, _pending_entry_edge, false)
-	player.velocity = saved_velocity
+	load_cell(target, entry_tile, false)
 	await screen_fade.await_fade_in()
+	player.process_mode = previous_process_mode
 	_transitioning = false
 
 
@@ -137,7 +133,7 @@ func _build_state_from_session(grid_pos: Vector2i) -> WorldCellState:
 	return state
 
 
-func load_cell(grid_pos: Vector2i, entry_edge: Vector2i, is_initial: bool) -> void:
+func load_cell(grid_pos: Vector2i, entry_tile: Vector2i, is_initial: bool) -> void:
 	_current_grid_pos = grid_pos
 	var cache_key := WorldCellState.grid_key(grid_pos)
 	var cached: WorldCellState = null
@@ -165,50 +161,15 @@ func load_cell(grid_pos: Vector2i, entry_edge: Vector2i, is_initial: bool) -> vo
 
 	state.world_seed = base_seed
 
-	var spawn_tile := _resolve_spawn_tile(state, entry_edge, is_initial)
+	var spawn_tile := world_generator.world_map.spawn_tile if is_initial else entry_tile
 	player.global_position = world_generator.tile_to_world(spawn_tile)
+	var camera := player.get_node_or_null("Camera2D") as Camera2D
+	if camera != null:
+		camera.reset_smoothing()
 	state.player_tile = spawn_tile
 
 	_cell_cache[cache_key] = state.duplicate_state()
-	cell_loaded.emit(grid_pos, state)
 	world_generator.force_refresh_chunks_around_player()
 	if main.has_method("update_multiverse_label"):
 		main.update_multiverse_label()
-
-
-func _resolve_spawn_tile(state: WorldCellState, entry_edge: Vector2i, is_initial: bool) -> Vector2i:
-	if is_initial:
-		return world_generator.world_map.spawn_tile
-	if entry_edge != Vector2i.ZERO:
-		return _entry_tile_for_edge(entry_edge)
-	if state.player_tile != Vector2i.ZERO:
-		return state.player_tile
-	return state.spawn_tile
-
-
-func _entry_tile_for_edge(entry_edge: Vector2i) -> Vector2i:
-	var bounds := world_generator.get_world_tile_bounds()
-	var margin := transition_margin_tiles
-	var tile := Vector2i.ZERO
-
-	if entry_edge.x == 1:
-		tile.x = bounds.position.x + margin
-	elif entry_edge.x == -1:
-		tile.x = bounds.end.x - 1 - margin
-	else:
-		tile.x = (bounds.position.x + bounds.end.x) >> 1
-
-	if entry_edge.y == 1:
-		tile.y = bounds.position.y + margin
-	elif entry_edge.y == -1:
-		tile.y = bounds.end.y - 1 - margin
-	else:
-		tile.y = (bounds.position.y + bounds.end.y) >> 1
-
-	return tile
-
-
-func _is_boundary_open(edge: Vector2i) -> bool:
-	if edge == Vector2i.ZERO:
-		return false
-	return can_transition_to(edge)
+	cell_loaded.emit(grid_pos, state)

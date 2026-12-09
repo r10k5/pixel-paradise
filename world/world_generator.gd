@@ -9,8 +9,8 @@ const CHUNK_ENTITY_HOLDER_SCENE := preload("res://world/chunk_entity_holder.tscn
 
 const TILE_SIZE := 16
 const MAP_SCALE := 1.5
-const SCATTER_NEAR_PATH_CHANCE := 0.08
 const GRASS_SOURCE_ID := 0
+const SAND_SOURCE_ID := 1
 
 @export var generation_settings: WorldGenerationSettings
 @export var active_chunk_radius: int = 4
@@ -23,7 +23,6 @@ const GRASS_SOURCE_ID := 0
 @export var auto_generate_on_ready: bool = true
 
 var world_map: WorldMap
-var _multiverse_boundary_check: Callable = Callable()
 var _active_grid_pos: Vector2i = Vector2i.ZERO
 var _world_seed: int = 0
 var _generated_chunks: Dictionary = {}
@@ -43,6 +42,7 @@ var _entity_holders: Dictionary = {}
 @onready var player: Node2D = $"../Entities/Actors/Player"
 
 func _ready() -> void:
+	process_physics_priority = 1
 	if generation_settings == null:
 		generation_settings = WorldGenerationSettings.new()
 	grass_template_root.visible = false
@@ -53,10 +53,6 @@ func _ready() -> void:
 
 func set_auto_generate_on_ready(enabled: bool) -> void:
 	auto_generate_on_ready = enabled
-
-
-func set_multiverse_boundary_check(callback: Callable) -> void:
-	_multiverse_boundary_check = callback
 
 
 func unload_world() -> void:
@@ -105,9 +101,6 @@ func generate_for_cell(grid_pos: Vector2i, universe_seed: int) -> void:
 	call_deferred("_apply_camera_limits")
 	if pre_generate_before_start:
 		_pregenerate_world()
-		_emit_chunks_around_player_for_entities()
-	if not pre_generate_before_start:
-		_ensure_chunks_around_player()
 
 
 func generate_world() -> void:
@@ -150,7 +143,10 @@ func get_placed_decorations(chunk: Vector2i) -> Array:
 	return []
 
 func force_refresh_chunks_around_player() -> void:
-	_ensure_chunks_around_player()
+	if pre_generate_before_start and limit_world_size:
+		_emit_chunks_around_player_for_entities()
+	else:
+		_ensure_chunks_around_player()
 
 
 func get_chunk_entities_parent(chunk: Vector2i) -> Node2D:
@@ -194,6 +190,13 @@ func get_world_tile_bounds() -> Rect2i:
 	return Rect2i(min_tile, max_tile - min_tile + Vector2i.ONE)
 
 
+func is_reserved_for_player(tile: Vector2i) -> bool:
+	var spawn_offset := (tile - world_map.spawn_tile).abs()
+	if spawn_offset.x <= 1 and spawn_offset.y <= 1:
+		return true
+	return limit_world_size and not get_world_tile_bounds().grow(-2).has_point(tile)
+
+
 func regenerate() -> void:
 	if world_map != null and _world_seed != 0:
 		generate_for_cell(_active_grid_pos, _world_seed)
@@ -228,8 +231,9 @@ func get_world_bounds_rect() -> Rect2:
 		(_world_max_chunk.x + 1) * chunk_size,
 		(_world_max_chunk.y + 1) * chunk_size
 	)
-	var origin := _tile_to_world(min_tile)
-	var corner := _tile_to_world(max_tile_exclusive)
+	var half_tile := BiomeLayerConfig.tile_pixel_size(grass_template_root) * 0.5
+	var origin := _tile_to_world(min_tile) - half_tile
+	var corner := _tile_to_world(max_tile_exclusive) - half_tile
 	return Rect2(origin, corner - origin)
 
 
@@ -247,37 +251,6 @@ func _get_camera_half_extents(cam: Camera2D) -> Vector2:
 	return half
 
 
-func _is_multiverse_edge_open(edge: Vector2i) -> bool:
-	if not _multiverse_boundary_check.is_valid():
-		return false
-	return bool(_multiverse_boundary_check.call(edge))
-
-
-func _get_camera_center_limits() -> Rect2:
-	var bounds := get_world_bounds_rect()
-	var cam := _get_player_camera()
-	var half := _get_camera_half_extents(cam)
-	var min_c := bounds.position
-	var max_c := bounds.position + bounds.size
-	if not _is_multiverse_edge_open(Vector2i(-1, 0)):
-		min_c.x += half.x
-	if not _is_multiverse_edge_open(Vector2i(1, 0)):
-		max_c.x -= half.x
-	if not _is_multiverse_edge_open(Vector2i(0, -1)):
-		min_c.y += half.y
-	if not _is_multiverse_edge_open(Vector2i(0, 1)):
-		max_c.y -= half.y
-	if min_c.x > max_c.x:
-		var mid_x := bounds.position.x + bounds.size.x * 0.5
-		min_c.x = mid_x
-		max_c.x = mid_x
-	if min_c.y > max_c.y:
-		var mid_y := bounds.position.y + bounds.size.y * 0.5
-		min_c.y = mid_y
-		max_c.y = mid_y
-	return Rect2(min_c, max_c - min_c)
-
-
 func _apply_camera_limits() -> void:
 	var cam := _get_player_camera()
 	if cam == null:
@@ -285,7 +258,7 @@ func _apply_camera_limits() -> void:
 	if not limit_world_size:
 		_clear_camera_limits(cam)
 		return
-	var limits := _get_camera_center_limits()
+	var limits := get_world_bounds_rect()
 	cam.limit_smoothed = false
 	cam.limit_left = int(floor(limits.position.x))
 	cam.limit_top = int(floor(limits.position.y))
@@ -301,10 +274,12 @@ func _clear_camera_limits(cam: Camera2D) -> void:
 
 
 func clamp_player_to_world_bounds() -> void:
-	if player == null or not limit_world_size:
+	if player == null or world_map == null or not limit_world_size:
 		return
-	var limits := _get_camera_center_limits()
-	player.global_position = player.global_position.clamp(limits.position, limits.end)
+	var bounds := get_world_tile_bounds()
+	var first := _tile_to_world(bounds.position)
+	var last := _tile_to_world(bounds.end - Vector2i.ONE)
+	player.global_position = player.global_position.clamp(first, last)
 
 
 func _chunk_half_extents() -> Vector2i:
@@ -367,9 +342,8 @@ func _ensure_chunks_around_player() -> void:
 		_emit_chunk_generated_once(chunk)
 
 func _setup_world_bounds() -> void:
-	var spawn_chunk := _tile_to_chunk(world_map.spawn_tile)
-	_world_min_chunk = spawn_chunk - Vector2i(world_chunk_radius, world_chunk_radius)
-	_world_max_chunk = spawn_chunk + Vector2i(world_chunk_radius, world_chunk_radius)
+	_world_max_chunk = Vector2i(world_chunk_radius, world_chunk_radius)
+	_world_min_chunk = -_world_max_chunk
 
 func _is_chunk_allowed(chunk: Vector2i) -> bool:
 	if not limit_world_size:
@@ -458,11 +432,20 @@ func _generate_chunk(chunk: Vector2i) -> void:
 	var start_x := chunk.x * chunk_size
 	var start_y := chunk.y * chunk_size
 	for y in range(start_y, start_y + chunk_size):
+		var water_start := -1
 		for x in range(start_x, start_x + chunk_size):
 			var world_tile := Vector2i(x, y)
 			var local := world_chunk.world_tile_to_local(world_tile)
 			_paint_ground_tile(world_chunk.biome_terrain, world_tile, local)
-			_paint_water_tile(world_chunk.water_tilemap, world_tile, local, GRASS_SOURCE_ID)
+			if world_map.is_water(world_tile):
+				_paint_water_tile(world_chunk.water_tilemap, world_tile, local, GRASS_SOURCE_ID)
+				if water_start == -1:
+					water_start = local.x
+			elif water_start != -1:
+				world_chunk.add_water_collision(Vector2i(water_start, local.y), local.x - water_start)
+				water_start = -1
+		if water_start != -1:
+			world_chunk.add_water_collision(Vector2i(water_start, y - start_y), chunk_size - water_start)
 	_get_or_create_entity_holder(chunk)
 	if uses_biome_decorations():
 		_generate_decorations(chunk)
@@ -500,46 +483,16 @@ func _generate_decorations(chunk: Vector2i) -> void:
 		_placed_decorations[chunk_ck] = decorations
 
 func _paint_ground_tile(terrain_root: Node2D, world_tile: Vector2i, local_tile: Vector2i) -> void:
-	var layer := BiomeLayerConfig.get_layer_for_tile(terrain_root, world_map, world_tile)
+	var biome_type := BiomeLayerConfig.biome_type_for_tile(world_map, world_tile)
+	var layer := BiomeLayerConfig.get_layer(terrain_root, biome_type)
 	if layer == null:
 		return
-	var atlas: Vector2i = world_map.get_grass_atlas(world_tile)
-	layer.set_cell(local_tile, GRASS_SOURCE_ID, atlas, 0)
-	if world_map.is_path(world_tile):
-		var style: int = world_map.get_path_style(world_tile)
-		var path_atlas: Vector2i = PathAutotile.resolve(world_tile, world_map, style)
-		# Дороги остаются в основном tileset (grass source), на слое биома.
-		layer.set_cell(local_tile, GRASS_SOURCE_ID, path_atlas, 0)
-	elif _should_scatter_stone(world_tile):
-		var global_tile := world_map.to_global_tile(world_tile)
-		var stone_roll: int = absi(
-			global_tile.x * 95123841 ^ global_tile.y * 72545931 ^ _world_seed
-		) % 1000
-		var stone_atlas: Vector2i = PathAutotile.SCATTER_STONE[
-			stone_roll % PathAutotile.SCATTER_STONE.size()
-		]
-		layer.set_cell(local_tile, GRASS_SOURCE_ID, stone_atlas, 0)
-
-func _should_scatter_stone(tile: Vector2i) -> bool:
-	if not world_map.is_grass(tile):
-		return false
-	if not _is_near_path(tile):
-		return false
-	var global_tile := world_map.to_global_tile(tile)
-	var stone_roll: int = absi(
-		global_tile.x * 95123841 ^ global_tile.y * 72545931 ^ _world_seed
-	) % 1000
-	return stone_roll < int(SCATTER_NEAR_PATH_CHANCE * 1000.0)
-
-func _is_near_path(tile: Vector2i) -> bool:
-	for offset in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-		if world_map.is_path(tile + offset):
-			return true
-	return false
+	if biome_type == Biome.BiomeType.DESERT and not world_map.is_water(world_tile):
+		layer.set_cell(local_tile, SAND_SOURCE_ID, GrassTiles.BIOME_SAND, 0)
+	else:
+		layer.set_cell(local_tile, GRASS_SOURCE_ID, world_map.get_grass_atlas(world_tile), 0)
 
 func _paint_water_tile(tilemap: TileMap, world_tile: Vector2i, local_tile: Vector2i, source_id: int) -> void:
-	if not world_map.is_water(world_tile):
-		return
 	var tile_type = WaterTiles.get_tile_from_world_map(world_map, world_tile)
 	if tile_type == null:
 		return

@@ -65,8 +65,10 @@ wait_time = 2.0
 [node name="Bombs" type="Node2D" parent="Entities" unique_id=568578861]
 
 [node name="WorldGenerator" type="Node" parent="." unique_id=917723138]
-auto_generate_on_ready = false
 script = ExtResource("9_wgen")
+auto_generate_on_ready = false
+pre_generate_before_start = false
+active_chunk_radius = 1
 
 [node name="MultiverseManager" type="Node" parent="."]
 script = ExtResource("10_mv")

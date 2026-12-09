@@ -1,2 +1,7 @@
 # Godot 4+ specific ignores
 .godot/
+
+# Art assets
+/assets/
+/statics/tree/variants/atlases/isolated_trees.png
+/statics/tree/variants/atlases/isolated_trees.png.import
