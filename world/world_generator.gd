@@ -33,6 +33,7 @@ const PREVIEW_WATER_COLOR := Color("#477f9d")
 @export var auto_generate_on_ready: bool = true
 
 var world_map: WorldMap
+var map_image: Image
 var _active_grid_pos: Vector2i = Vector2i.ZERO
 var _world_seed: int = 0
 var _generated_chunks: Dictionary = {}
@@ -67,6 +68,7 @@ func set_auto_generate_on_ready(enabled: bool) -> void:
 
 func unload_world() -> void:
 	world_map = null
+	map_image = null
 	_decoration_generator = null
 	_generated_chunks.clear()
 	_emitted_chunks.clear()
@@ -355,6 +357,11 @@ func _ensure_chunks_around_player() -> void:
 func _setup_world_bounds() -> void:
 	_world_max_chunk = Vector2i(world_chunk_radius, world_chunk_radius)
 	_world_min_chunk = -_world_max_chunk
+	map_image = null
+	if limit_world_size:
+		var size := get_world_tile_bounds().size
+		map_image = Image.create_empty(size.x, size.y, false, Image.FORMAT_RGB8)
+		map_image.fill(Color("#222933"))
 
 func _is_chunk_allowed(chunk: Vector2i) -> bool:
 	if not limit_world_size:
@@ -373,26 +380,23 @@ func _pregenerate_world() -> void:
 	pending.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
 		return _chunk_dist_sq(a, center) < _chunk_dist_sq(b, center)
 	)
-	var preview: Image
-	if generation_progress.has_connections():
-		var size := get_world_tile_bounds().size
-		preview = Image.create_empty(size.x, size.y, false, Image.FORMAT_RGB8)
-		preview.fill(Color("#222933"))
-		generation_progress.emit(preview, 0, pending.size())
+	var show_progress := map_image != null and generation_progress.has_connections()
+	if show_progress:
+		generation_progress.emit(map_image, 0, pending.size())
 		await get_tree().process_frame
 	var batch_start := Time.get_ticks_usec()
 	var completed := 0
 	for chunk in pending:
 		var chunk_ck := ChunkEntities.world_chunk_key(chunk)
 		if not _generated_chunks.has(chunk_ck):
-			_generate_chunk(chunk, preview)
+			_generate_chunk(chunk)
 			_generated_chunks[chunk_ck] = true
 		completed += 1
-		if preview != null and (
+		if show_progress and (
 			completed == pending.size()
 			or Time.get_ticks_usec() - batch_start >= PREVIEW_FRAME_BUDGET_USEC
 		):
-			generation_progress.emit(preview, completed, pending.size())
+			generation_progress.emit(map_image, completed, pending.size())
 			await get_tree().process_frame
 			batch_start = Time.get_ticks_usec()
 	# В прегене не спавним сущности для всего мира сразу — это и даёт просадки FPS.
@@ -454,7 +458,7 @@ func _get_or_create_entity_holder(chunk: Vector2i) -> ChunkEntityHolder:
 	return holder
 
 
-func _generate_chunk(chunk: Vector2i, preview: Image = null) -> void:
+func _generate_chunk(chunk: Vector2i) -> void:
 	var world_chunk := _get_or_create_world_chunk(chunk)
 	var start_x := chunk.x * chunk_size
 	var start_y := chunk.y * chunk_size
@@ -467,14 +471,14 @@ func _generate_chunk(chunk: Vector2i, preview: Image = null) -> void:
 			var biome := BiomeLayerConfig.biome_type_for_tile(world_map, world_tile)
 			var is_water := world_map.is_water(world_tile)
 			_paint_ground_tile(world_chunk.biome_terrain, world_tile, local, biome, is_water)
-			if preview != null:
+			if map_image != null:
 				var color: Color = (
 					PREVIEW_WATER_COLOR if is_water
 					else PREVIEW_BIOME_COLORS.get(biome, PREVIEW_BIOME_COLORS[Biome.BiomeType.GRASSLAND])
 				)
 				if local.x == 0 or local.y == 0:
 					color = color.darkened(0.16)
-				preview.set_pixelv(preview_origin + local, color)
+				map_image.set_pixelv(preview_origin + local, color)
 			if is_water:
 				_paint_water_tile(world_chunk.water_tilemap, world_tile, local, GRASS_SOURCE_ID)
 				if water_start == -1:
