@@ -103,7 +103,7 @@ func _run_transition(edge: Vector2i, entry_tile: Vector2i) -> void:
 	save_current_cell()
 	world_generator.unload_world()
 	var target := _current_grid_pos + edge
-	load_cell(target, entry_tile, false)
+	await load_cell(target, entry_tile, false)
 	await screen_fade.await_fade_in()
 	player.process_mode = previous_process_mode
 	_transitioning = false
@@ -145,7 +145,8 @@ func load_cell(grid_pos: Vector2i, entry_tile: Vector2i, is_initial: bool) -> vo
 	if main.has_method("prepare_cell_load"):
 		main.prepare_cell_load(cached != null)
 
-	world_generator.generate_for_cell(grid_pos, base_seed)
+	var pregenerate := is_initial and world_generator.pre_generate_before_start
+	await world_generator.generate_for_cell(grid_pos, base_seed, pregenerate)
 
 	var state := cached
 	if state == null:

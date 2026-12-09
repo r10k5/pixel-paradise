@@ -16,15 +16,12 @@ var spawn_tile: Vector2i = Vector2i.ZERO
 var global_offset: Vector2i = Vector2i.ZERO
 var biomes: Array[Biome] = []
 var settings: WorldGenerationSettings
-var _river_biome: Biome
-var _lake_biome: Biome
 
 var _biome_map: Dictionary = {}
 var _height_cache: Dictionary = {}
 var _moisture_cache: Dictionary = {}
 var _temperature_cache: Dictionary = {}
-var _river_channel_cache: Dictionary = {}
-var _lake_channel_cache: Dictionary = {}
+var _water_cache: Dictionary = {}
 var _advanced_params_cache: Dictionary = {}
 
 var _rng := RandomNumberGenerator.new()
@@ -34,8 +31,9 @@ var _flower_noise: FastNoiseLite
 var _moisture_noise: FastNoiseLite
 var _temperature_noise: FastNoiseLite
 var _river_noise: FastNoiseLite
-var _lake_noise: FastNoiseLite
 var _puddle_noise: FastNoiseLite
+var _river_runs_horizontal: bool
+var _river_grid_offset: int
 var _advanced_generator: AdvancedWorldGenerator
 
 func to_global_tile(local: Vector2i) -> Vector2i:
@@ -61,8 +59,6 @@ func generate(_map_width: int, _map_height: int, map_seed: int = 0, gen_settings
 		biomes = Biome.create_default_biomes()
 	else:
 		biomes = []
-	_init_water_biomes()
-
 	spawn_tile = _find_spawn_tile_near(Vector2i.ZERO)
 
 	if settings.enable_biomes and settings.biome_precompute_radius > 0:
@@ -75,15 +71,7 @@ func get_biome(tile: Vector2i) -> Biome:
 	if _biome_map.has(tile):
 		return _biome_map[tile]
 
-	if is_river(tile):
-		_cache_biome(tile, _river_biome)
-		return _river_biome
-
-	if is_lake(tile):
-		_cache_biome(tile, _lake_biome)
-		return _lake_biome
-
-	# Land regions use a broader relief than the water mask.
+	# Climate is resolved before water so channels respect the surrounding biome.
 	var global_tile := Vector2(to_global_tile(tile)) * settings.biome_height_scale
 	var height := _height_noise.get_noise_2dv(global_tile)
 	var moisture := moisture_at(tile)
@@ -99,8 +87,9 @@ func get_biome(tile: Vector2i) -> Biome:
 			_cache_biome(tile, biome)
 			return biome
 
-	_cache_biome(tile, biomes[0])
-	return biomes[0]
+	var fallback := _find_land_biome(Biome.BiomeType.GRASSLAND)
+	_cache_biome(tile, fallback)
+	return fallback
 
 func get_grass_atlas(tile: Vector2i) -> Vector2i:
 	if is_water(tile):
@@ -151,29 +140,20 @@ func is_spawnable(tile: Vector2i) -> bool:
 	return is_grass(tile)
 
 func is_water(tile: Vector2i) -> bool:
-	return is_lake(tile) or is_river(tile)
-
-func is_river(tile: Vector2i) -> bool:
-	return _is_river_channel(tile)
-
-func is_lake(tile: Vector2i) -> bool:
-	if not _is_base_water(tile):
-		return false
-	return _is_lake_cluster(tile)
-
-func is_puddle(tile: Vector2i) -> bool:
-	return false
-
-func _is_puddle_candidate(tile: Vector2i) -> bool:
-	if _is_base_water(tile):
-		return false
-	if height_at(tile) < settings.puddle_level:
-		return true
-	var n := _noise_2d(_puddle_noise, tile)
-	if n < settings.puddle_threshold:
-		return false
-	var roll := _tile_roll01(tile, 991)
-	return roll < settings.puddle_spawn_chance
+	if _water_cache.has(tile):
+		return _water_cache[tile]
+	var biome := get_biome(tile)
+	var biome_type := biome.biome_type if biome != null else Biome.BiomeType.GRASSLAND
+	var water := false
+	match biome_type:
+		Biome.BiomeType.GRASSLAND, Biome.BiomeType.FOREST:
+			water = _is_river_channel(tile)
+		Biome.BiomeType.SWAMP:
+			water = _noise_2d(_puddle_noise, tile) > settings.puddle_threshold
+	if _water_cache.size() >= CACHE_MAX_SIZE:
+		_water_cache.clear()
+	_water_cache[tile] = water
+	return water
 
 func is_grass(tile: Vector2i) -> bool:
 	return not is_water(tile)
@@ -186,7 +166,6 @@ func world_to_tile(world_pos: Vector2, tile_size: int, map_scale: float) -> Vect
 	return Vector2i(floori(local.x), floori(local.y))
 
 func _precompute_biome_map(radius: int) -> void:
-	_precompute_lake_clusters_in_rect(-radius, radius, -radius, radius)
 	for y in range(-radius, radius):
 		for x in range(-radius, radius):
 			get_biome(Vector2i(x, y))
@@ -201,8 +180,7 @@ func _clear_caches() -> void:
 	_height_cache.clear()
 	_moisture_cache.clear()
 	_temperature_cache.clear()
-	_river_channel_cache.clear()
-	_lake_channel_cache.clear()
+	_water_cache.clear()
 	_advanced_params_cache.clear()
 
 func _setup_noises(seed_value: int) -> void:
@@ -242,19 +220,16 @@ func _setup_noises(seed_value: int) -> void:
 	_river_noise.seed = seed_value + 557
 	_river_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_river_noise.frequency = settings.river_frequency
-	_river_noise.fractal_octaves = 1
-
-	_lake_noise = FastNoiseLite.new()
-	_lake_noise.seed = seed_value + 593
-	_lake_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_lake_noise.frequency = settings.lake_frequency
-	_lake_noise.fractal_octaves = 2
-	_lake_noise.fractal_gain = 0.55
+	_river_noise.fractal_octaves = 2
+	_river_noise.fractal_gain = 0.35
+	_river_runs_horizontal = (seed_value & 1) != 0
+	_river_grid_offset = posmod(seed_value, settings.river_spacing_tiles)
 
 	_puddle_noise = FastNoiseLite.new()
 	_puddle_noise.seed = seed_value + 661
 	_puddle_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_puddle_noise.frequency = settings.puddle_frequency
+	_puddle_noise.fractal_type = FastNoiseLite.FRACTAL_NONE
 
 func _find_spawn_tile_near(center: Vector2i) -> Vector2i:
 	if is_spawnable(center) and has_dry_landing(center):
@@ -307,142 +282,20 @@ func _pick_grass_under_water(tile: Vector2i) -> Vector2i:
 		abs(int(global_tile.x * 13 + global_tile.y * 11)) % GrassTiles.GRASS_UNDER_WATER.size()
 	]
 
-func _tile_roll01(tile: Vector2i, salt: int) -> float:
-	var global_tile := to_global_tile(tile)
-	var hash := absi(global_tile.x * 73856093 ^ global_tile.y * 19349663 ^ int(_rng.seed) ^ salt)
-	return float(hash % 10000) / 10000.0
-
 func _is_river_channel(tile: Vector2i) -> bool:
-	if _river_channel_cache.has(tile):
-		return _river_channel_cache[tile]
-
-	var result := false
-	var half_width := maxi(settings.river_min_half_width, 1)
-	var min_len := maxi(settings.river_min_length_tiles, 1)
-	var max_gap := 2
-
-	for offset in range(-half_width, half_width + 1):
-		var vertical_tile := tile + Vector2i(offset, 0)
-		var vertical_len := _river_line_core_length(vertical_tile, Vector2i(0, 1), min_len, max_gap)
-		if vertical_len >= min_len:
-			result = true
-			break
-
-		var horizontal_tile := tile + Vector2i(0, offset)
-		var horizontal_len := _river_line_core_length(horizontal_tile, Vector2i(1, 0), min_len, max_gap)
-		if horizontal_len >= min_len:
-			result = true
-			break
-
-	if _river_channel_cache.size() >= CACHE_MAX_SIZE:
-		_river_channel_cache.clear()
-	_river_channel_cache[tile] = result
-	return result
-
-func _is_lake_cluster(tile: Vector2i) -> bool:
-	var key := _tile_key(tile)
-	if _lake_channel_cache.has(key):
-		return _lake_channel_cache[key]
-	if not _is_lake_core(tile):
-		_cache_lake_cluster_result(key, false)
-		return false
-	return _label_lake_component(tile)
-
-func _is_lake_basin(tile: Vector2i) -> bool:
-	var h := height_at(tile)
-	if h > settings.water_level + settings.lake_height_bias:
-		return false
-	var n := _noise_2d(_lake_noise, tile)
-	return n > settings.lake_threshold
-
-func _is_base_water(tile: Vector2i) -> bool:
-	return height_at(tile) < settings.water_level
-
-func _init_water_biomes() -> void:
-	_river_biome = Biome.new(Biome.BiomeType.RIVER, "River")
-	_river_biome.decoration_chance = 0.0
-	_lake_biome = Biome.new(Biome.BiomeType.LAKE, "Lake")
-	_lake_biome.decoration_chance = 0.0
-
-func _is_river_core(tile: Vector2i) -> bool:
-	var n := absf(_noise_2d(_river_noise, tile))
-	return n < settings.river_width
-
-func _river_line_core_length(tile: Vector2i, dir: Vector2i, target_len: int, max_gap: int) -> int:
-	if not _is_river_core(tile):
-		return 0
-	var core_count := 1
-	core_count += _river_line_core_length_one_side(tile, dir, target_len, max_gap)
-	if core_count >= target_len:
-		return core_count
-	core_count += _river_line_core_length_one_side(tile, -dir, target_len, max_gap)
-	return core_count
-
-func _river_line_core_length_one_side(start_tile: Vector2i, dir: Vector2i, target_len: int, max_gap: int) -> int:
-	var core_count := 0
-	var gap_streak := 0
-	for step in range(1, target_len * 2):
-		var tile := start_tile + dir * step
-		if _is_river_core(tile):
-			core_count += 1
-			gap_streak = 0
-			if core_count >= target_len:
-				return core_count
-		else:
-			gap_streak += 1
-			if gap_streak > max_gap:
-				break
-	return core_count
-
-func _is_lake_core(tile: Vector2i) -> bool:
-	if not _is_base_water(tile):
-		return false
-	return _is_lake_basin(tile)
-
-func _precompute_lake_clusters_in_rect(x_min: int, x_max: int, y_min: int, y_max: int) -> void:
-	for y in range(y_min, y_max):
-		for x in range(x_min, x_max):
-			var tile := Vector2i(x, y)
-			if _lake_channel_cache.has(_tile_key(tile)):
-				continue
-			if _is_lake_core(tile):
-				_label_lake_component(tile)
-
-func _label_lake_component(start: Vector2i) -> bool:
-	var start_key := _tile_key(start)
-	if _lake_channel_cache.has(start_key):
-		return _lake_channel_cache[start_key]
-
-	var required := maxi(settings.lake_min_size_tiles, 1)
-	var component: Array[Vector2i] = []
-	var queue: Array[Vector2i] = [start]
-	var visited: Dictionary = {start_key: true}
-	var dirs: Array[Vector2i] = [
-		Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)
-	]
-
-	while not queue.is_empty():
-		var tile: Vector2i = queue.pop_back()
-		component.append(tile)
-		for d in dirs:
-			var next: Vector2i = tile + d
-			var key := _tile_key(next)
-			if visited.has(key):
-				continue
-			if not _is_lake_core(next):
-				continue
-			visited[key] = true
-			queue.append(next)
-
-	var is_lake := component.size() >= required
-	for labeled in component:
-		_cache_lake_cluster_result(_tile_key(labeled), is_lake)
-	return is_lake
-
-func _cache_lake_cluster_result(key: String, is_lake: bool) -> void:
-	if _lake_channel_cache.size() >= CACHE_MAX_SIZE:
-		_lake_channel_cache.clear()
-	_lake_channel_cache[key] = is_lake
+	var world_tile := to_global_tile(tile)
+	var along := world_tile.x if _river_runs_horizontal else world_tile.y
+	var across := world_tile.y if _river_runs_horizontal else world_tile.x
+	var spacing := settings.river_spacing_tiles
+	var lane := roundi(float(across - _river_grid_offset) / spacing)
+	var lane_center := _river_grid_offset + lane * spacing
+	# Keep each continuous centerline inside its band so neighboring rivers stay distinct.
+	var max_bend := minf(spacing * 0.32, spacing * 0.5 - settings.river_half_width - 2.0)
+	var bend := _river_noise.get_noise_2d(lane * 131.0, along) * max_bend
+	var center := lane_center + roundi(bend)
+	var width_noise := _river_noise.get_noise_2d(lane * 131.0 + 71.0, along * 0.6)
+	var half_width := maxi(1, settings.river_half_width + roundi(width_noise))
+	return absi(across - center) <= half_width
 
 func _tile_key(tile: Vector2i) -> String:
 	return "%d,%d" % [tile.x, tile.y]

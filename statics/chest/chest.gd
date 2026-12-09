@@ -33,6 +33,7 @@ func _ready() -> void:
 	if chest_uid.is_empty() and owner != null:
 		chest_uid = "placed_" + ("%s:%s" % [owner.scene_file_path, owner.get_path_to(self)]).sha256_text()
 	super._ready()
+	set_process_input(false)
 	id = "interact-entity:chest"
 	can_be_destroyed = false
 	max_health = 500

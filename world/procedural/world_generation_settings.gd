@@ -10,29 +10,21 @@ extends Resource
 @export_group("Параметры высот")
 @export var height_frequency: float = 0.035
 @export var height_octaves: int = 4
-@export var water_level: float = -0.22
-@export var puddle_level: float = -0.16
 
-@export_group("Вода: реки/озёра/лужи")
-@export var river_frequency: float = 0.006
-@export var river_width: float = 0.045
-@export var river_min_half_width: int = 1
-@export var river_min_length_tiles: int = 50
-@export var lake_frequency: float = 0.01
-@export var lake_threshold: float = 0.2
-@export var lake_height_bias: float = 0.04
-@export var lake_min_size_tiles: int = 10
-@export var puddle_frequency: float = 0.08
-@export var puddle_threshold: float = 0.86
-@export var puddle_spawn_chance: float = 0.2
+@export_group("Вода: реки и болотные лужи")
+@export_range(32, 1024) var river_spacing_tiles: int = 192
+@export_range(0.001, 0.02, 0.001) var river_frequency: float = 0.004
+@export_range(1, 12) var river_half_width: int = 3
+@export_range(0.01, 0.3, 0.01) var puddle_frequency: float = 0.10
+@export_range(0.1, 0.9, 0.01) var puddle_threshold: float = 0.48
 
 @export_group("Биомы")
 @export var enable_biomes: bool = true
 @export var biome_precompute_radius: int = 20
-@export_range(0.01, 1.0) var biome_height_scale: float = 0.15
+@export_range(0.01, 1.0) var biome_height_scale: float = 0.075
 ## Чем меньше — тем крупнее пятна биомов (шум влажности/температуры).
-@export var moisture_frequency: float = 0.003
-@export var temperature_frequency: float = 0.0025
+@export var moisture_frequency: float = 0.0016
+@export var temperature_frequency: float = 0.0014
 
 @export_group("Декорации")
 @export var enable_decorations: bool = true

@@ -28,6 +28,7 @@ static func try_use_slot(player: Player, inventory: InventoryComponent, slot_id:
 		return false
 	for effect in item.effects:
 		_apply(player, effect, item.effects[effect])
+	PlayerProfile.learn_item_effects(item.id)
 	return true
 
 

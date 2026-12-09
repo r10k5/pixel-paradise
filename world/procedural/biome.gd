@@ -7,8 +7,6 @@ enum BiomeType {
 	DESERT,
 	SNOW,
 	SWAMP,
-	RIVER,
-	LAKE,
 }
 
 var biome_type: BiomeType
@@ -60,8 +58,8 @@ static func create_default_biomes() -> Array[Biome]:
 	desert.min_height = -0.1
 	desert.max_height = 0.8
 	desert.min_moisture = 0.0
-	desert.max_moisture = 0.40
-	desert.temperature_range = Vector2(0.60, 1.0)
+	desert.max_moisture = 0.44
+	desert.temperature_range = Vector2(0.56, 1.0)
 	desert.decoration_chance = 0.06
 	desert.allowed_decorations = ["cactus", "rock"]
 	biomes.append(desert)
@@ -78,8 +76,8 @@ static func create_default_biomes() -> Array[Biome]:
 
 	var swamp := Biome.new(BiomeType.SWAMP, "Swamp")
 	swamp.min_height = -0.5
-	swamp.max_height = -0.15
-	swamp.min_moisture = 0.72
+	swamp.max_height = -0.08
+	swamp.min_moisture = 0.66
 	swamp.max_moisture = 1.0
 	swamp.temperature_range = Vector2(0.15, 0.95)
 	swamp.decoration_chance = 0.42

@@ -79,7 +79,7 @@ func _input(event: InputEvent) -> void:
 	if event.is_action_pressed("interact"):
 		if chest_transfer_ui.is_open():
 			chest_transfer_ui.close()
-		else:
+		elif not _try_pick_up_nearby():
 			_try_interact_chest()
 	if event.is_action_pressed("bomb"):
 		_try_place_bomb()
@@ -399,7 +399,6 @@ func _spawn_entity(entity_id: String, scene: PackedScene, tile: Vector2i, chunk:
 		vegetation.drop_item.connect(func(item):
 			item.global_position = vegetation.global_position
 			if item is BaseEntity:
-				_register_world_pickup(item as BaseEntity)
 				droped_items.add_child(item)
 		)
 	var parent: Node = world_generator.get_chunk_entities_parent(chunk)
@@ -445,12 +444,7 @@ func _on_resource_harvested(
 	tile: Vector2i
 ) -> void:
 	_mark_destroyed(entity_id, tile)
-	var item_id := resource_node.item_id
-	var respawn_seconds := resource_node.respawn_seconds
-	resource_respawn.schedule(entity_id, tile, respawn_seconds)
-	if item_id.is_empty():
-		return
-	_show_pickup_toast(item_id, 1)
+	resource_respawn.schedule(entity_id, tile, resource_node.respawn_seconds)
 
 
 func _respawn_resource_at_tile(entity_id: String, tile: Vector2i) -> void:
@@ -467,26 +461,41 @@ func _respawn_resource_at_tile(entity_id: String, tile: Vector2i) -> void:
 	_spawn_entity(entity_id, scene, tile, chunk)
 
 
-func _register_world_pickup(item: BaseEntity) -> void:
-	if item == null:
-		return
-	if not item.pick_up.is_connected(on_item_pick_up):
-		item.pick_up.connect(on_item_pick_up)
+func _try_pick_up_nearby() -> bool:
+	var nearest: Node2D
+	var nearest_distance := INF
+	for node in get_tree().get_nodes_in_group(&"world_pickups"):
+		if node.is_queued_for_deletion():
+			continue
+		if node is ResourceNode:
+			if not node.overlaps_body(player) or node.item_id.is_empty():
+				continue
+		elif node is BaseEntity:
+			if not node.is_player_in_range():
+				continue
+		else:
+			continue
+		var pickup := node as Node2D
+		var distance := pickup.global_position.distance_squared_to(player.global_position)
+		if distance < nearest_distance:
+			nearest = pickup
+			nearest_distance = distance
+	if nearest is ResourceNode:
+		if _show_pickup_toast(nearest.item_id, 1):
+			nearest.harvest()
+	elif nearest is BaseEntity:
+		_on_item_pick_up(nearest)
+	return nearest != null
 
 
 func _show_pickup_toast(item_id: String, count: int) -> bool:
 	if player.inventory.add_item_by_id(item_id, count):
 		if toast_manager != null:
-			ToastMessages.show(toast_manager, ToastMessages.pickup(_item_display_title(item_id), count))
+			ToastMessages.show(toast_manager, ToastMessages.pickup(PlayerProfile.item_display_name(item_id), count))
 		return true
 	if toast_manager != null:
 		ToastMessages.show(toast_manager, ToastMessages.inventory_full())
 	return false
-
-
-func _item_display_title(item_id: String) -> String:
-	var definition := ItemFactory.get_definition(item_id)
-	return definition.title if definition != null and not definition.title.is_empty() else item_id
 
 
 func _on_item_pick_up(item: BaseEntity) -> void:
@@ -498,9 +507,6 @@ func _on_item_pick_up(item: BaseEntity) -> void:
 	if _show_pickup_toast(item_id, 1):
 		item.queue_free()
 
-
-func on_item_pick_up(item: BaseEntity) -> void:
-	call_deferred("_on_item_pick_up", item)
 
 func get_biome_type_at_position(world_pos: Vector2) -> Biome.BiomeType:
 	if world_map == null or grass_reference_layer == null:

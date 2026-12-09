@@ -25,6 +25,7 @@ signal hotbar_slot_changed(slot: int)
 var selected_hotbar_slot: int = 0
 var is_dead: bool = false
 var container_open: bool = false
+var text_input_active: bool = false
 var _steps_player: AudioStreamPlayer
 var _was_moving: bool = false
 var _is_jumping: bool = false
@@ -114,14 +115,14 @@ func scroll_hotbar(direction: int) -> void:
 	select_hotbar_slot(next)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not container_open and not is_dead and not is_downed() and event.is_action_pressed("attack"):
+	if not text_input_active and not container_open and not is_dead and not is_downed() and event.is_action_pressed("attack"):
 		_attack_request_frame = Engine.get_process_frames()
 
 
 func consume_attack_request() -> bool:
 	var requested := _attack_request_frame >= Engine.get_process_frames() - 1
 	_attack_request_frame = -2
-	return requested and not container_open
+	return requested and not container_open and not text_input_active
 
 
 func get_tool_attack_state(state_name: String) -> String:
@@ -207,7 +208,7 @@ func set_container_open(opened: bool) -> void:
 
 
 func use() -> void:
-	if container_open or is_dead or is_downed():
+	if text_input_active or container_open or is_dead or is_downed():
 		return
 	if Input.is_action_just_pressed("use"):
 		ConsumableEffects.try_use_selected(self)
@@ -217,18 +218,20 @@ func compute_walk_speed(direction_active: bool) -> float:
 	if survival != null:
 		mult *= survival.get_move_speed_multiplier()
 		survival.is_sprinting = false
-		if direction_active and Input.is_action_pressed("sprint") and survival.can_sprint():
+		if not text_input_active and direction_active and Input.is_action_pressed("sprint") and survival.can_sprint():
 			survival.is_sprinting = true
 			mult *= 1.6
 	return speed * mult
 
 func try_begin_jump() -> bool:
+	if text_input_active:
+		return false
 	if survival == null:
 		return true
 	return survival.spend_stamina(SurvivalStats.JUMP_COST)
 
 func has_movement_input() -> bool:
-	return (
+	return not text_input_active and (
 		Input.is_action_pressed("move_up")
 		or Input.is_action_pressed("move_down")
 		or absf(Input.get_axis(&"move_left", &"move_right")) > 0.0

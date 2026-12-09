@@ -45,6 +45,8 @@ var _fade_sprite_rect: Rect2 = Rect2(Vector2(-8, -8), Vector2(16, 16))
 func _ready():
 	set_process(true)
 	set_process_input(true)
+	if pick_up_trigger == PickUpTrigger.Manual:
+		add_to_group(&"world_pickups")
 	var area := $Area2D as Area2D
 	if area:
 		area.collision_mask = PhysicsLayers.PLAYER
@@ -95,9 +97,6 @@ func apply_effect(effect):
 func _input(event):
 	if event.is_action_pressed("interact") and is_near_player and can_interact:
 		interact()
-		
-	if event.is_action_pressed("pick_up") and pick_up_trigger == PickUpTrigger.Manual:
-		on_pick_up()
 
 func on_pick_up():
 	pick_up.emit(self)

@@ -1,6 +1,10 @@
 extends WalkSide
 
 func update(_delta: float) -> void:
+	var player := base_body as Player
+	if player.text_input_active:
+		transition.emit(self, "idle_side")
+		return
 	if Input.is_action_pressed("move_up"):
 		transition.emit(self, "walk_up")
 		return
@@ -11,7 +15,6 @@ func update(_delta: float) -> void:
 		transition.emit(self, "idle_side")
 		return
 
-	var player := base_body as Player
 	if player.consume_attack_request():
 		if player.survival != null and not player.survival.can_attack():
 			return
