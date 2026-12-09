@@ -1,6 +1,8 @@
-[gd_scene load_steps=2 format=3 uid="uid://survival_hud_pp"]
+[gd_scene load_steps=3 format=3 uid="uid://survival_hud_pp"]
 
 [ext_resource type="Script" path="res://ui/survival_hud.gd" id="1_script"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBox_empty"]
 
 [node name="SurvivalHUD" type="CanvasLayer"]
 script = ExtResource("1_script")
@@ -14,51 +16,165 @@ grow_vertical = 2
 mouse_filter = 2
 color = Color(0, 0, 0, 0)
 
-[node name="MarginContainer" type="MarginContainer" parent="."]
-offset_left = 16.0
-offset_top = 16.0
-offset_right = 280.0
-offset_bottom = 120.0
-theme_override_constants/margin_left = 4
-theme_override_constants/margin_top = 4
+[node name="HUD" type="VBoxContainer" parent="."]
+offset_left = 20.0
+offset_top = 20.0
+mouse_filter = 2
+theme_override_constants/separation = 5
 
-[node name="VBoxContainer" type="VBoxContainer" parent="MarginContainer"]
+[node name="Meters" type="VBoxContainer" parent="HUD"]
 layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 7
+
+[node name="HP" type="HBoxContainer" parent="HUD/Meters"]
+layout_mode = 2
+mouse_filter = 2
 theme_override_constants/separation = 6
 
-[node name="HPBar" type="ProgressBar" parent="MarginContainer/VBoxContainer"]
-custom_minimum_size = Vector2(220, 18)
+[node name="Icon" type="Control" parent="HUD/Meters/HP"]
 layout_mode = 2
+mouse_filter = 2
+size_flags_vertical = 4
+custom_minimum_size = Vector2(22, 22)
+
+[node name="Meter" type="VBoxContainer" parent="HUD/Meters/HP"]
+layout_mode = 2
+mouse_filter = 2
+custom_minimum_size = Vector2(172, 0)
+theme_override_constants/separation = 2
+
+[node name="Heading" type="HBoxContainer" parent="HUD/Meters/HP/Meter"]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Title" type="Label" parent="HUD/Meters/HP/Meter/Heading"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(1, 0.97, 0.91, 1)
+theme_override_colors/font_outline_color = Color(0.08, 0.06, 0.07, 1)
+theme_override_constants/outline_size = 6
+theme_override_font_sizes/font_size = 13
+text = "Здоровье"
+
+[node name="Value" type="Label" parent="HUD/Meters/HP/Meter/Heading"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.97, 0.91, 1)
+theme_override_colors/font_outline_color = Color(0.08, 0.06, 0.07, 1)
+theme_override_constants/outline_size = 6
+theme_override_font_sizes/font_size = 13
+text = "100"
+
+[node name="Bar" type="ProgressBar" parent="HUD/Meters/HP/Meter"]
+layout_mode = 2
+mouse_filter = 2
+custom_minimum_size = Vector2(0, 10)
+theme_override_styles/background = SubResource("StyleBox_empty")
+theme_override_styles/fill = SubResource("StyleBox_empty")
 max_value = 100.0
 value = 100.0
 show_percentage = false
 
-[node name="HungerBar" type="ProgressBar" parent="MarginContainer/VBoxContainer"]
-custom_minimum_size = Vector2(220, 18)
+[node name="Hunger" type="HBoxContainer" parent="HUD/Meters"]
 layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 6
+
+[node name="Icon" type="Control" parent="HUD/Meters/Hunger"]
+layout_mode = 2
+mouse_filter = 2
+size_flags_vertical = 4
+custom_minimum_size = Vector2(22, 22)
+
+[node name="Meter" type="VBoxContainer" parent="HUD/Meters/Hunger"]
+layout_mode = 2
+mouse_filter = 2
+custom_minimum_size = Vector2(172, 0)
+theme_override_constants/separation = 2
+
+[node name="Heading" type="HBoxContainer" parent="HUD/Meters/Hunger/Meter"]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Title" type="Label" parent="HUD/Meters/Hunger/Meter/Heading"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(1, 0.97, 0.91, 1)
+theme_override_colors/font_outline_color = Color(0.08, 0.06, 0.07, 1)
+theme_override_constants/outline_size = 6
+theme_override_font_sizes/font_size = 13
+text = "Сытость"
+
+[node name="Value" type="Label" parent="HUD/Meters/Hunger/Meter/Heading"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.97, 0.91, 1)
+theme_override_colors/font_outline_color = Color(0.08, 0.06, 0.07, 1)
+theme_override_constants/outline_size = 6
+theme_override_font_sizes/font_size = 13
+text = "100"
+
+[node name="Bar" type="ProgressBar" parent="HUD/Meters/Hunger/Meter"]
+layout_mode = 2
+mouse_filter = 2
+custom_minimum_size = Vector2(0, 10)
+theme_override_styles/background = SubResource("StyleBox_empty")
+theme_override_styles/fill = SubResource("StyleBox_empty")
 max_value = 100.0
 value = 100.0
 show_percentage = false
 
-[node name="StaminaBar" type="ProgressBar" parent="MarginContainer/VBoxContainer"]
-custom_minimum_size = Vector2(220, 18)
+[node name="Stamina" type="HBoxContainer" parent="HUD/Meters"]
 layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 6
+
+[node name="Icon" type="Control" parent="HUD/Meters/Stamina"]
+layout_mode = 2
+mouse_filter = 2
+size_flags_vertical = 4
+custom_minimum_size = Vector2(22, 22)
+
+[node name="Meter" type="VBoxContainer" parent="HUD/Meters/Stamina"]
+layout_mode = 2
+mouse_filter = 2
+custom_minimum_size = Vector2(172, 0)
+theme_override_constants/separation = 2
+
+[node name="Heading" type="HBoxContainer" parent="HUD/Meters/Stamina/Meter"]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Title" type="Label" parent="HUD/Meters/Stamina/Meter/Heading"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(1, 0.97, 0.91, 1)
+theme_override_colors/font_outline_color = Color(0.08, 0.06, 0.07, 1)
+theme_override_constants/outline_size = 6
+theme_override_font_sizes/font_size = 13
+text = "Выносливость"
+
+[node name="Value" type="Label" parent="HUD/Meters/Stamina/Meter/Heading"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.97, 0.91, 1)
+theme_override_colors/font_outline_color = Color(0.08, 0.06, 0.07, 1)
+theme_override_constants/outline_size = 6
+theme_override_font_sizes/font_size = 13
+text = "100"
+
+[node name="Bar" type="ProgressBar" parent="HUD/Meters/Stamina/Meter"]
+layout_mode = 2
+mouse_filter = 2
+custom_minimum_size = Vector2(0, 10)
+theme_override_styles/background = SubResource("StyleBox_empty")
+theme_override_styles/fill = SubResource("StyleBox_empty")
 max_value = 100.0
 value = 100.0
 show_percentage = false
 
-[node name="Icons" type="HBoxContainer" parent="MarginContainer/VBoxContainer"]
-layout_mode = 2
-theme_override_constants/separation = 8
-
-[node name="HungryIcon" type="TextureRect" parent="MarginContainer/VBoxContainer/Icons"]
+[node name="Condition" type="Label" parent="HUD"]
 visible = false
-custom_minimum_size = Vector2(24, 24)
 layout_mode = 2
-tooltip_text = "Голод"
-
-[node name="ExhaustedIcon" type="TextureRect" parent="MarginContainer/VBoxContainer/Icons"]
-visible = false
-custom_minimum_size = Vector2(24, 24)
-layout_mode = 2
-tooltip_text = "Усталость"
+theme_override_colors/font_color = Color(1, 0.97, 0.91, 1)
+theme_override_colors/font_outline_color = Color(0.08, 0.06, 0.07, 1)
+theme_override_constants/outline_size = 6
+theme_override_font_sizes/font_size = 13

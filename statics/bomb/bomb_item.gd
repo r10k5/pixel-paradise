@@ -6,7 +6,7 @@ func _init() -> void:
 	max_health = 1
 	health = max_health
 	can_be_destroyed = false
-	pick_up_trigger = PickUpTrigger.Auto
+	pick_up_trigger = PickUpTrigger.Manual
 
 func _ready() -> void:
 	super._ready()

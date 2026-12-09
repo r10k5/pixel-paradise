@@ -10,6 +10,9 @@ func _get_jump_direction() -> Vector2:
 			return Vector2.LEFT if base_body.facing_left else Vector2.RIGHT
 
 func _return_to_movement() -> void:
+	if (base_body as Player).text_input_active:
+		transition.emit(self, return_idle_state)
+		return
 	if Input.is_action_pressed("move_up"):
 		transition.emit(self, "walk_up")
 	elif Input.is_action_pressed("move_down"):

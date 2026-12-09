@@ -5,6 +5,9 @@ func physics_update(delta: float) -> void:
 
 func update(delta: float) -> void:
 	var player := base_body as Player
+	if player.text_input_active:
+		transition.emit(self, "idle_up")
+		return
 	if not Input.is_action_pressed("move_up"):
 		if Input.is_action_pressed("move_down"):
 			transition.emit(self, "walk_down")

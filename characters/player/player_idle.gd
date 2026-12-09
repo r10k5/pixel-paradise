@@ -3,6 +3,8 @@ extends BaseIdle
 func update(_delta: float) -> void:
 	super.update(_delta)
 	var player := base_body as Player
+	if player.text_input_active:
+		return
 	if Input.is_action_pressed("move_up"):
 		transition.emit(self, "walk_up")
 		return

@@ -1,7 +1,6 @@
-[gd_scene load_steps=3 format=3 uid="uid://cl738u6wnt1ws"]
+[gd_scene load_steps=2 format=3 uid="uid://cl738u6wnt1ws"]
 
 [ext_resource type="Script" path="res://ui/inventory_cell.gd" id="1_pw4rr"]
-[ext_resource type="Texture2D" uid="uid://becse2ok1yo1y" path="res://assets/ui/inventory-cell.png" id="2_y24fy"]
 
 [node name="Control" type="Control"]
 custom_minimum_size = Vector2(67, 64)
@@ -10,17 +9,6 @@ anchors_preset = 0
 offset_right = 67.0
 offset_bottom = 64.0
 script = ExtResource("1_pw4rr")
-
-[node name="Background" type="TextureRect" parent="."]
-mouse_filter = 2
-texture_filter = 1
-layout_mode = 1
-anchor_right = 1.0
-anchor_bottom = 1.0
-offset_right = -1.0
-offset_bottom = -1.0
-texture = ExtResource("2_y24fy")
-expand_mode = 3
 
 [node name="TextureRect" type="TextureRect" parent="."]
 mouse_filter = 2

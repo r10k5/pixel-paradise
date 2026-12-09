@@ -1,28 +1,30 @@
 extends Control
 
 @onready var panel: InventoryPanel = $InventoryPanel
-@onready var weight_label: Label = $WeightLabel
 
 var _bound_inventory: InventoryComponent
 var _restore_visibility_after_chest: bool = false
 
+
 func _ready() -> void:
-	visible = false
+	hide()
 	panel.exit_pressed.connect(hide)
 
+
 func connect_inventory(inventory: InventoryComponent) -> void:
-	if _bound_inventory != null and _bound_inventory.weight_changed.is_connected(_on_weight_changed):
-		_bound_inventory.weight_changed.disconnect(_on_weight_changed)
+	if is_instance_valid(_bound_inventory):
+		_bound_inventory.contents_changed.disconnect(_record_discoveries)
 	_bound_inventory = inventory
+	inventory.contents_changed.connect(_record_discoveries)
+	_record_discoveries()
 	panel.bind(inventory)
-	if not inventory.weight_changed.is_connected(_on_weight_changed):
-		inventory.weight_changed.connect(_on_weight_changed)
-	_on_weight_changed(inventory.get_total_weight(), inventory.max_weight)
+
 
 func suspend_for_chest_transfer() -> void:
 	_restore_visibility_after_chest = visible
 	panel.unbind()
 	hide()
+
 
 func resume_after_chest_transfer() -> void:
 	if _bound_inventory != null:
@@ -31,19 +33,21 @@ func resume_after_chest_transfer() -> void:
 		show_panel()
 	_restore_visibility_after_chest = false
 
+
 func toggle() -> void:
-	visible = not visible
 	if visible:
-		panel.refresh_all()
+		hide()
+	else:
+		show_panel()
+
 
 func show_panel() -> void:
-	visible = true
+	show()
 	panel.refresh_all()
+
 
 func hide_panel() -> void:
 	hide()
 
-
-func _on_weight_changed(current: float, maximum: float) -> void:
-	if weight_label:
-		weight_label.text = "Вес: %.1f / %.1f" % [current, maximum]
+func _record_discoveries() -> void:
+	PlayerProfile.discover_items(_bound_inventory.get_items())

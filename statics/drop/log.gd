@@ -8,7 +8,7 @@ func _init() -> void:
 	can_be_destroyed = false
 	effects = []
 	effects_can_be_applied = {}
-	pick_up_trigger = PickUpTrigger.Auto
+	pick_up_trigger = PickUpTrigger.Manual
 	texture = PickupIcons.get_texture("item:log")
 
 func _ready() -> void:

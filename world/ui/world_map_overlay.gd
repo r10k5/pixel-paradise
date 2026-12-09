@@ -1,7 +1,7 @@
 extends Control
 
 @export var world_generator: WorldGenerator
-@export var player: Node2D
+@export var player: Player
 
 var _map_texture: ImageTexture
 var _map_dirty := true
@@ -15,7 +15,7 @@ func _ready() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not event.is_action_pressed(&"world_map"):
+	if player.text_input_active or not event.is_action_pressed(&"world_map"):
 		return
 	if not visible and world_generator.map_image == null:
 		return
