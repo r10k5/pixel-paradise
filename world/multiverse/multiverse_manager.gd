@@ -145,7 +145,8 @@ func load_cell(grid_pos: Vector2i, entry_tile: Vector2i, is_initial: bool) -> vo
 	if main.has_method("prepare_cell_load"):
 		main.prepare_cell_load(cached != null)
 
-	await world_generator.generate_for_cell(grid_pos, base_seed)
+	var pregenerate := is_initial and world_generator.pre_generate_before_start
+	await world_generator.generate_for_cell(grid_pos, base_seed, pregenerate)
 
 	var state := cached
 	if state == null:

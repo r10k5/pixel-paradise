@@ -13,6 +13,7 @@ const MAP_SCALE := 1.5
 const GRASS_SOURCE_ID := 0
 const SAND_SOURCE_ID := 1
 const PREVIEW_FRAME_BUDGET_USEC := 12_000
+const STREAM_FRAME_BUDGET_USEC := 3_000
 const PREVIEW_BIOME_COLORS := {
 	Biome.BiomeType.GRASSLAND: Color("#9dab64"),
 	Biome.BiomeType.FOREST: Color("#536b42"),
@@ -21,6 +22,14 @@ const PREVIEW_BIOME_COLORS := {
 	Biome.BiomeType.SWAMP: Color("#737f52"),
 }
 const PREVIEW_WATER_COLOR := Color("#477f9d")
+
+class ChunkBuild:
+	var coords: Vector2i
+	var node: WorldChunk
+	var terrain_row := 0
+	var decoration_row := 0
+	var used_tiles: Dictionary = {}
+	var decorations: Array = []
 
 @export var generation_settings: WorldGenerationSettings
 @export var active_chunk_radius: int = 4
@@ -44,6 +53,7 @@ var _world_min_chunk: Vector2i = Vector2i.ZERO
 var _world_max_chunk: Vector2i = Vector2i.ZERO
 var _chunk_nodes: Dictionary = {}
 var _entity_holders: Dictionary = {}
+var _streaming_chunk: ChunkBuild
 
 @onready var grass_template_root: Node2D = $"../BiomeGrassTileMap"
 @onready var grass_reference_layer: TileMapLayer = $"../BiomeGrassTileMap/GrasslandLayer"
@@ -90,7 +100,7 @@ func get_active_grid_pos() -> Vector2i:
 	return _active_grid_pos
 
 
-func generate_for_cell(grid_pos: Vector2i, universe_seed: int) -> void:
+func generate_for_cell(grid_pos: Vector2i, universe_seed: int, pregenerate: bool) -> void:
 	_active_grid_pos = grid_pos
 	_world_seed = universe_seed
 	generation_settings.seed = _world_seed
@@ -109,7 +119,7 @@ func generate_for_cell(grid_pos: Vector2i, universe_seed: int) -> void:
 	_placed_decorations.clear()
 	_clear_chunk_nodes()
 	_setup_world_bounds()
-	if pre_generate_before_start:
+	if pregenerate:
 		await _pregenerate_world()
 	world_generated.emit(world_map)
 	call_deferred("_apply_camera_limits")
@@ -138,10 +148,7 @@ func generate_world() -> void:
 		await _pregenerate_world()
 	world_generated.emit(world_map)
 	call_deferred("_apply_camera_limits")
-	if pre_generate_before_start:
-		_emit_chunks_around_player_for_entities()
-	if not pre_generate_before_start:
-		_ensure_chunks_around_player()
+	_ensure_chunks_around_player()
 
 func get_map_seed() -> int:
 	return _world_seed
@@ -156,10 +163,7 @@ func get_placed_decorations(chunk: Vector2i) -> Array:
 	return []
 
 func force_refresh_chunks_around_player() -> void:
-	if pre_generate_before_start and limit_world_size:
-		_emit_chunks_around_player_for_entities()
-	else:
-		_ensure_chunks_around_player()
+	_ensure_chunks_around_player()
 
 
 func get_chunk_entities_parent(chunk: Vector2i) -> Node2D:
@@ -172,10 +176,7 @@ func _physics_process(_delta: float) -> void:
 
 
 func _process(_delta: float) -> void:
-	if pre_generate_before_start and limit_world_size:
-		_emit_chunks_around_player_for_entities()
-		return
-	_ensure_chunks_around_player()
+	_ensure_chunks_around_player(Time.get_ticks_usec() + STREAM_FRAME_BUDGET_USEC)
 
 func get_player_spawn() -> Vector2:
 	return _tile_to_world(world_map.spawn_tile)
@@ -212,7 +213,7 @@ func is_reserved_for_player(tile: Vector2i) -> bool:
 
 func regenerate() -> void:
 	if world_map != null and _world_seed != 0:
-		generate_for_cell(_active_grid_pos, _world_seed)
+		generate_for_cell(_active_grid_pos, _world_seed, pre_generate_before_start)
 	else:
 		generate_world()
 
@@ -330,9 +331,18 @@ func get_debug_biome_info(tile: Vector2i) -> String:
 		return "%s H:%.2f C:%.2f E:%.2f M:%.2f T:%.2f" % [biome.display_name, height, cont, er, moisture, temp]
 	return "%s H:%.2f M:%.2f T:%.2f" % [biome.display_name, height, moisture, temp]
 
-func _ensure_chunks_around_player() -> void:
+func _ensure_chunks_around_player(deadline_usec: int = 0) -> void:
 	if player == null or world_map == null:
 		return
+	if _streaming_chunk != null:
+		if not _advance_chunk_build(_streaming_chunk, deadline_usec):
+			return
+		var completed := _streaming_chunk.coords
+		_streaming_chunk = null
+		_emit_chunk_generated_once(completed)
+		if deadline_usec != 0:
+			return
+
 	var center_chunk := _tile_to_chunk(_world_to_tile(player.global_position))
 	var ext := _chunk_half_extents()
 	var pending: Array[Vector2i] = []
@@ -343,16 +353,23 @@ func _ensure_chunks_around_player() -> void:
 				continue
 			var chunk_ck := ChunkEntities.world_chunk_key(chunk)
 			if _generated_chunks.has(chunk_ck):
+				if not _emitted_chunks.has(chunk_ck):
+					_emit_chunk_generated_once(chunk)
+					if deadline_usec != 0:
+						return
 				continue
 			pending.append(chunk)
 	pending.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
 		return _chunk_dist_sq(a, center_chunk) < _chunk_dist_sq(b, center_chunk)
 	)
 	for chunk in pending:
-		var chunk_ck := ChunkEntities.world_chunk_key(chunk)
-		_generate_chunk(chunk)
-		_generated_chunks[chunk_ck] = true
+		_streaming_chunk = _begin_chunk_build(chunk)
+		if not _advance_chunk_build(_streaming_chunk, deadline_usec):
+			return
+		_streaming_chunk = null
 		_emit_chunk_generated_once(chunk)
+		if deadline_usec != 0:
+			return
 
 func _setup_world_bounds() -> void:
 	_world_max_chunk = Vector2i(world_chunk_radius, world_chunk_radius)
@@ -389,8 +406,7 @@ func _pregenerate_world() -> void:
 	for chunk in pending:
 		var chunk_ck := ChunkEntities.world_chunk_key(chunk)
 		if not _generated_chunks.has(chunk_ck):
-			_generate_chunk(chunk)
-			_generated_chunks[chunk_ck] = true
+			_advance_chunk_build(_begin_chunk_build(chunk), 0)
 		completed += 1
 		if show_progress and (
 			completed == pending.size()
@@ -401,21 +417,6 @@ func _pregenerate_world() -> void:
 			batch_start = Time.get_ticks_usec()
 	# В прегене не спавним сущности для всего мира сразу — это и даёт просадки FPS.
 
-func _emit_chunks_around_player_for_entities() -> void:
-	if player == null or world_map == null:
-		return
-	var center_chunk := _tile_to_chunk(_world_to_tile(player.global_position))
-	var ext := _chunk_half_extents()
-	for cy in range(center_chunk.y - ext.y, center_chunk.y + ext.y + 1):
-		for cx in range(center_chunk.x - ext.x, center_chunk.x + ext.x + 1):
-			var chunk := Vector2i(cx, cy)
-			if not _is_chunk_allowed(chunk):
-				continue
-			var chunk_ck := ChunkEntities.world_chunk_key(chunk)
-			if not _generated_chunks.has(chunk_ck):
-				continue
-			_emit_chunk_generated_once(chunk)
-
 func _emit_chunk_generated_once(chunk: Vector2i) -> void:
 	var chunk_ck := ChunkEntities.world_chunk_key(chunk)
 	if _emitted_chunks.has(chunk_ck):
@@ -424,6 +425,7 @@ func _emit_chunk_generated_once(chunk: Vector2i) -> void:
 	chunk_generated.emit(chunk)
 
 func _clear_chunk_nodes() -> void:
+	_streaming_chunk = null
 	for child in chunks_root.get_children():
 		child.queue_free()
 	_chunk_nodes.clear()
@@ -458,71 +460,79 @@ func _get_or_create_entity_holder(chunk: Vector2i) -> ChunkEntityHolder:
 	return holder
 
 
-func _generate_chunk(chunk: Vector2i) -> void:
-	var world_chunk := _get_or_create_world_chunk(chunk)
-	var start_x := chunk.x * chunk_size
-	var start_y := chunk.y * chunk_size
-	var preview_origin := (chunk - _world_min_chunk) * chunk_size
-	for y in range(start_y, start_y + chunk_size):
-		var water_start := -1
-		for x in range(start_x, start_x + chunk_size):
-			var world_tile := Vector2i(x, y)
-			var local := world_chunk.world_tile_to_local(world_tile)
-			var biome := BiomeLayerConfig.biome_type_for_tile(world_map, world_tile)
-			var is_water := world_map.is_water(world_tile)
-			_paint_ground_tile(world_chunk.biome_terrain, world_tile, local, biome, is_water)
-			if map_image != null:
-				var color: Color = (
-					PREVIEW_WATER_COLOR if is_water
-					else PREVIEW_BIOME_COLORS.get(biome, PREVIEW_BIOME_COLORS[Biome.BiomeType.GRASSLAND])
-				)
-				if local.x == 0 or local.y == 0:
-					color = color.darkened(0.16)
-				map_image.set_pixelv(preview_origin + local, color)
-			if is_water:
-				_paint_water_tile(world_chunk.water_tilemap, world_tile, local, GRASS_SOURCE_ID)
-				if water_start == -1:
-					water_start = local.x
-			elif water_start != -1:
-				world_chunk.add_water_collision(Vector2i(water_start, local.y), local.x - water_start)
-				water_start = -1
-		if water_start != -1:
-			world_chunk.add_water_collision(Vector2i(water_start, y - start_y), chunk_size - water_start)
-	_get_or_create_entity_holder(chunk)
+func _begin_chunk_build(chunk: Vector2i) -> ChunkBuild:
+	var build := ChunkBuild.new()
+	build.coords = chunk
+	build.node = _get_or_create_world_chunk(chunk)
+	build.node.hide()
+	return build
+
+func _advance_chunk_build(build: ChunkBuild, deadline_usec: int) -> bool:
+	while build.terrain_row < chunk_size:
+		if deadline_usec != 0 and Time.get_ticks_usec() >= deadline_usec:
+			return false
+		_paint_chunk_row(build, build.terrain_row)
+		build.terrain_row += 1
 	if uses_biome_decorations():
-		_generate_decorations(chunk)
+		var spacing := generation_settings.decoration_spacing_tiles
+		var margin := DecorationGenerator.chunk_neighbor_margin(spacing)
+		while build.decoration_row < chunk_size + margin * 2:
+			if deadline_usec != 0 and Time.get_ticks_usec() >= deadline_usec:
+				return false
+			_generate_decoration_row(build, build.decoration_row - margin, margin, spacing)
+			build.decoration_row += 1
+	var chunk_ck := ChunkEntities.world_chunk_key(build.coords)
+	if not build.decorations.is_empty():
+		_placed_decorations[chunk_ck] = build.decorations
+	_get_or_create_entity_holder(build.coords)
+	_generated_chunks[chunk_ck] = true
+	build.node.show()
+	return true
 
-func _generate_decorations(chunk: Vector2i) -> void:
-	var start_x := chunk.x * chunk_size
-	var start_y := chunk.y * chunk_size
-	var chunk_ck := ChunkEntities.world_chunk_key(chunk)
-	var decorations: Array = []
-	var used_tiles: Dictionary = {}
-	var spacing := generation_settings.decoration_spacing_tiles
-	var margin := DecorationGenerator.chunk_neighbor_margin(spacing)
-
-	for y in range(start_y - margin, start_y + chunk_size + margin):
-		for x in range(start_x - margin, start_x + chunk_size + margin):
-			var tile := Vector2i(x, y)
-			var biome := world_map.get_biome(tile)
-			if biome == null:
-				continue
-			var decor := _decoration_generator.should_place_decoration(
-				tile, biome, world_map, used_tiles
+func _paint_chunk_row(build: ChunkBuild, row: int) -> void:
+	var origin := build.coords * chunk_size
+	var preview_origin := (build.coords - _world_min_chunk) * chunk_size
+	var water_start := -1
+	for x in range(chunk_size):
+		var local := Vector2i(x, row)
+		var world_tile := origin + local
+		var biome := BiomeLayerConfig.biome_type_for_tile(world_map, world_tile)
+		var is_water := world_map.is_water(world_tile)
+		_paint_ground_tile(build.node.biome_terrain, world_tile, local, biome, is_water)
+		if map_image != null:
+			var color: Color = (
+				PREVIEW_WATER_COLOR if is_water
+				else PREVIEW_BIOME_COLORS.get(biome, PREVIEW_BIOME_COLORS[Biome.BiomeType.GRASSLAND])
 			)
-			if decor.is_empty():
-				continue
-			var block_spacing := DecorationGenerator.spacing_for_biome(biome, spacing)
-			DecorationGenerator.mark_blocked(used_tiles, tile, block_spacing)
-			var in_chunk := (
-				x >= start_x and x < start_x + chunk_size
-				and y >= start_y and y < start_y + chunk_size
-			)
-			if in_chunk:
-				decorations.append({"tile": tile, "data": decor})
+			if x == 0 or row == 0:
+				color = color.darkened(0.16)
+			map_image.set_pixelv(preview_origin + local, color)
+		if is_water:
+			_paint_water_tile(build.node.water_tilemap, world_tile, local, GRASS_SOURCE_ID)
+			if water_start == -1:
+				water_start = x
+		elif water_start != -1:
+			build.node.add_water_collision(Vector2i(water_start, row), x - water_start)
+			water_start = -1
+	if water_start != -1:
+		build.node.add_water_collision(Vector2i(water_start, row), chunk_size - water_start)
 
-	if not decorations.is_empty():
-		_placed_decorations[chunk_ck] = decorations
+func _generate_decoration_row(build: ChunkBuild, row: int, margin: int, spacing: int) -> void:
+	var origin := build.coords * chunk_size
+	for x in range(-margin, chunk_size + margin):
+		var tile := origin + Vector2i(x, row)
+		var biome := world_map.get_biome(tile)
+		if biome == null:
+			continue
+		var decor := _decoration_generator.should_place_decoration(
+			tile, biome, world_map, build.used_tiles
+		)
+		if decor.is_empty():
+			continue
+		var block_spacing := DecorationGenerator.spacing_for_biome(biome, spacing)
+		DecorationGenerator.mark_blocked(build.used_tiles, tile, block_spacing)
+		if x >= 0 and x < chunk_size and row >= 0 and row < chunk_size:
+			build.decorations.append({"tile": tile, "data": decor})
 
 func _paint_ground_tile(
 	terrain_root: Node2D, world_tile: Vector2i, local_tile: Vector2i,
