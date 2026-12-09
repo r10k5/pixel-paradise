@@ -3,7 +3,7 @@ extends RefCounted
 
 const DECORATION_TYPES := {
 	"tree": {"scenes": ["res://statics/tree/tree.tscn"], "chance": 0.02, "entity_id": "passive-entity:tree"},
-	"bush": {"scenes": ["res://statics/tree/kust.tscn"], "chance": 0.04, "entity_id": "passive-entity:kust"},
+	"bush": {"scenes": ["res://statics/tree/tree.tscn"], "chance": 0.04, "entity_id": "passive-entity:kust"},
 	"mushroom": {"scenes": ["res://statics/pick-up-items/mushroom.tscn"], "chance": 0.015, "entity_id": "resource:mushroom"},
 	"forest_berry": {"scenes": ["res://statics/pick-up-items/forest_berry.tscn"], "chance": 0.02, "entity_id": "resource:forest_berry"},
 	"shadow_grass": {"scenes": ["res://statics/pick-up-items/shadow_grass.tscn"], "chance": 0.018, "entity_id": "resource:shadow_grass"},

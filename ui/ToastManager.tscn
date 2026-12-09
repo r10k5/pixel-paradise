@@ -1,6 +1,7 @@
 [gd_scene format=3 uid="uid://w10n0qhjilnt"]
 
 [ext_resource type="Script" uid="uid://yjoih7prb0mt" path="res://ui/canvas_layer.gd" id="1_7nugw"]
+[ext_resource type="Texture2D" uid="uid://cto0m4gxco7r8" path="res://assets/world/static/деревья и кусты.png" id="2_jd5hx"]
 
 [node name="ToastManager" type="CanvasLayer" unique_id=1651272038]
 layer = 20
@@ -20,3 +21,7 @@ theme_override_constants/margin_right = 20
 [node name="ToastList" type="VBoxContainer" parent="MarginContainer" unique_id=214454588]
 layout_mode = 2
 mouse_filter = 2
+
+[node name="ДеревьяИКусты" type="Sprite2D" parent="." unique_id=68658182]
+position = Vector2(2652, 546)
+texture = ExtResource("2_jd5hx")

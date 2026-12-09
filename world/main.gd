@@ -1,7 +1,22 @@
 extends Node2D
 
 const TREE = preload("res://statics/tree/tree.tscn")
-const KUST = preload("res://statics/tree/kust.tscn")
+const VEGETATION_VARIANTS := {
+	ChunkEntities.TREE_ID: [
+		preload("res://statics/tree/variants/oak.tres"),
+		preload("res://statics/tree/variants/tall_tree.tres"),
+		preload("res://statics/tree/variants/weeping_willow.tres"),
+		preload("res://statics/tree/variants/fir.tres"),
+		preload("res://statics/tree/variants/sparse_tree.tres"),
+	],
+	ChunkEntities.KUST_ID: [
+		preload("res://statics/tree/variants/round_bush.tres"),
+		preload("res://statics/tree/variants/low_bush.tres"),
+		preload("res://statics/tree/variants/grass_bush.tres"),
+		preload("res://statics/tree/variants/berry_bush.tres"),
+		preload("res://statics/tree/variants/leafy_bush.tres"),
+	],
+}
 const STONE = preload("res://statics/stone/stone.tscn")
 const MUSHROOM = preload("res://statics/pick-up-items/mushroom.tscn")
 const FOREST_BERRY = preload("res://statics/pick-up-items/forest_berry.tscn")
@@ -350,10 +365,8 @@ func _is_near_water(tile: Vector2i) -> bool:
 
 func _scene_for_entity(entity_id: String) -> PackedScene:
 	match entity_id:
-		ChunkEntities.TREE_ID:
+		ChunkEntities.TREE_ID, ChunkEntities.KUST_ID:
 			return TREE
-		ChunkEntities.KUST_ID:
-			return KUST
 		ChunkEntities.MUSHROOM_ID:
 			return MUSHROOM
 		ChunkEntities.STONE_ID:
@@ -375,10 +388,16 @@ func _spawn_entity(entity_id: String, scene: PackedScene, tile: Vector2i, chunk:
 	if node is BaseEntity:
 		node.death.connect(_on_entity_death.bind(entity_id, tile))
 
-	if entity_id == ChunkEntities.TREE_ID:
-		var tree := node as BaseEntity
-		tree.drop_item.connect(func(item):
-			item.global_position = tree.global_position
+	if node is Vegetation:
+		var vegetation := node as Vegetation
+		if VEGETATION_VARIANTS.has(entity_id):
+			var variants: Array = VEGETATION_VARIANTS[entity_id]
+			var global_tile := world_map.to_global_tile(tile)
+			var index := posmod(hash([world_generator.get_map_seed(), global_tile]), variants.size())
+			vegetation.variant = variants[index]
+		vegetation.entity_id = entity_id
+		vegetation.drop_item.connect(func(item):
+			item.global_position = vegetation.global_position
 			if item is BaseEntity:
 				_register_world_pickup(item as BaseEntity)
 				droped_items.add_child(item)

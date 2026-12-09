@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="VegetationVariant" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://statics/tree/vegetation_variant.gd" id="1_variant"]
+[ext_resource type="AtlasTexture" path="res://statics/tree/variants/atlases/round_bush.tres" id="2_texture"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_ground"]
+size = Vector2(39, 12)
+
+[resource]
+script = ExtResource("1_variant")
+texture = ExtResource("2_texture")
+health = 10
+sprite_scale = 0.25
+sprite_offset = Vector2(2, -94.5)
+ground_collision = SubResource("RectangleShape2D_ground")
+collision_offset = Vector2(0, -5)
+choppable = false
